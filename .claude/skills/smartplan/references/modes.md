@@ -51,7 +51,7 @@ invocation when a session races a cap, and say so at the gate.
 
 | Knob | **max-quality** (default) | high-quality | balanced | budget | **max-savings** (default on Copilot) |
 | --- | --- | --- | --- | --- | --- |
-| Planner seat | Opus; Fable only for the toughest decomposition, by ask (planning only) | Opus, no drop-down | Opus default, drop on fit | Sonnet default; Opus only for cross-cutting or ambiguous plans | Sonnet always; flag when a plan needed more |
+| Planner seat | Opus; Fable only for the toughest decomposition, by ask (plans and diagnoses only) | Opus, no drop-down | Opus default, drop on fit | Sonnet default; Opus only for cross-cutting or ambiguous plans | Sonnet always; flag when a plan needed more |
 | Implementer floor | Sonnet for mechanical, Opus for correctness-sensitive | Today's floors; doubt rounds up to Mid | Class floors (`routing.md`) | Cheap wherever the check is scriptable, incl. borderline-mechanical | Cheap for anything checkable; Mid only via fail-twice |
 | Verify | Verifier one tier above executor (capped at Strong — Strong leaves get a fresh cross-family Strong verifier, never Fable), no session-diff exception; 3-verifier decorrelated panel on correctness-sensitive leaves | No session-diff exception; Strong verify on Mid leaves | `check.md` tiering + the documented session-diff exception; credit-billed harness → check.md's credit-billed default (script-first, sampled batch) | Exception preferred where legal; script pre-checks first, script-only where scriptable | Script checks wherever scriptable; on Copilot, Cheap leaves take a fresh Luna's scripted acceptance (`@smartplan-verifier-cheap`, same-model, noted in the verdict, UNKNOWN on judgment) unless the leaf is unsuitable for it; single Mid-verifier cap (an escalated-to-Mid leaf keeps its Strong/cross-family verifier — `check.md` hard rule); sampling on homogeneous waves ≥5 — verify ⌈N/3⌉, all on any failure (**accepts silent-failure risk on unsampled leaves; said out loud at the gate**) |
 | Escalation | One strike escalates | fail-twice (canonical) | fail-twice | fail-twice | fail-twice |
@@ -60,14 +60,16 @@ invocation when a session races a cap, and say so at the gate.
 | Fan-out | ≤3 leaves/wave, extra Integrate attention | 3–5 | 3–5 (flow default) | Size to survive caps; wider cheap waves | Width stops paying past ≥5 (T27); batch/sample the verify |
 | Inline output ceiling | No ceiling (templates apply) | One-paragraph close | One-paragraph close | Routing line + diffs only; echo-free edits (never reprint file content); ≤3-line close; no offers/retro | Same as budget, fragments allowed |
 
-**On Claude Code the Mid implementer pins `effort: medium`** (author,
-2026-09-29). T44 measured it at `high`'s full scores for 38 to 59% less
-per passing run. The Strong verifier pins `high`. A pin beats `/effort`
-and ultracode and rides a per-call `model: opus` (`claude-code.md`,
-probed 2026-09-22). Mid leaves and their escalations run medium, and
-Strong verify high, in every mode. The cheaper Effort cells land on
+**On Claude Code the Mid implementer pins Haiku at `effort: low`**
+(T47, 2026-10-19). A never-Cheap leaf or a fail-twice escalation
+dispatches it with `model: sonnet` and `effort: medium`, Sonnet's T44
+setting, since the low pin otherwise rides the model override. The
+Strong verifier pins `high`. A pin beats `/effort` and ultracode
+(`claude-code.md`, probed 2026-09-22). Haiku leaves run low, Sonnet
+leaves and an Opus escalation medium (passed per call), and Strong
+verify high, in every mode. The cheaper Effort cells land on
 the plan turn (stock Opus 5.5 runs medium). Set it with `--effort` at
-launch, since `/effort` saves per model. Haiku 4.5 has no dial. 5.5 does.
+launch, since `/effort` saves per model.
 Budget's mechanical Mid lands only as a workflow `agent()` effort.
 
 **Inline output ceiling — the narration cap.**
@@ -141,32 +143,19 @@ micro-leaves where it can't pay.
   `effort:`; the panel is 3 concurrent verifier dispatches, cross-family
   when the roster allows.
 - **Copilot (§B):** floors pick among `@smartplan-implementer-cheap` /
-  `-implementer` / `-implementer-reserve`; effort via `--effort` or a
-  seat's `reasoningEffort:`; budget
-  modes lean on `/limits` soft caps (`copilot.md`). **Confirm the Opus pin
-  actually lands:** the documented **Pro+/Max** requirement is the base-Pro
-  expectation, and a refusal prints a downgrade warning (live 2026-07-11) —
-  but T30 (2026-07-25, DB-confirmed) saw Opus 4.8 *and* Opus 5 both serve
-  un-gated on the very account that refused 4.8 in July. Check the pin
-  rather than pre-emptively degrading, and if it does refuse, say so at the
-  gate rather than presenting the mode as landed. **Route the verify
-  cross-family on price either way**, not because Opus is gated: `check.md`
-  § Tiering sends every Mid leaf to a Strong verifier — prefer the
-  Gemini/GPT-5.6 Terra judge (`check.md` § Family decorrelation; the
-  pinned Gemini 3.8 Flash at 0.75/3.75 is the price-sensitive pick, and
-  T18's "measured cost-sensitive default" label for Gemini died with the
-  2026-08-12 Terra reprice that set Terra at exactly 3.1 Pro's old rate),
-  never a silent
-  Sonnet-judging-Sonnet self-check. Both judges still clear the cost
-  ceiling against the session seat (`routing.md`): Terra's 2/12
-  out-prices a Sonnet session on output, so on that seat Terra is the
-  ask and 3.8 Flash is not. Panel concurrency rides the
-  plan's subagent cap — it may partially serialize on Pro. **And the
-  effort lever excludes Haiku** (live 2026-07-11: `--effort` on
-  `claude-haiku-4.5` errors pre-flight, "does not support reasoning
-  effort configuration"). The Luna Cheap and scout seats pin
-  `reasoningEffort: low`, so budget/max-savings' low-effort row reaches
-  them.
+  `-implementer` / `-implementer-reserve`; effort via `--effort` or
+  `subagents.agents.<name>.effortLevel`, since dispatch ignores a seat's
+  `reasoningEffort:`; budget modes lean on `/limits` soft caps
+  (`copilot.md`). **Confirm the Opus pin actually lands** rather than
+  pre-emptively degrading (T30 saw a gate move). A refusal prints a
+  downgrade warning. Say so at the gate rather than presenting the mode
+  as landed. **Route the
+  verify cross-family on price either way**: `check.md` § Tiering sends
+  every Mid leaf to a Strong verifier, and the pinned Gemini 3.8 Flash
+  (0.75/3.75, `check.md` § Family decorrelation) is the price-sensitive
+  pick, never a silent Sonnet-judging-Sonnet self-check. Panel
+  concurrency rides the plan's subagent cap. It may partially serialize
+  on Pro.
 
 ## Measured economics + budget personas (Copilot, live 2026-07-13)
 
@@ -191,14 +180,9 @@ are what it spends. **~$40/mo ≈ Copilot Pro+
 budget for narrow waves, balanced where per-leaf model verify is wanted.
 **Copilot Pro (1,500 cr)** → max-savings default, budget for narrow
 waves; max-quality/high-quality run Pro-degraded **only if the Opus pin
-actually refuses** — T30 saw it serve un-gated (mapping above). **Measured at wave scale (T8, 5-leaf arms,
-matched-pair tasks, 50-case hidden oracle):** max-savings delivered
-**identical quality at 54% of balanced cost** (5.34 vs 9.98 cr/leaf) on
-scriptable mechanical leaves — sampling live-tested, the unsampled leaves
-hid nothing, and a real false-BLOCKED (~9% organic bounce, 1/11) was
-orchestrator-visible regardless of sampling since BLOCKED always
-surfaces. Judgment-class too (T13, 2 matched pairs): zero delta at 32% of
-balanced cost, convention-standard judgment only.
+actually refuses** (mapping above). On T8 the unsampled leaves hid
+nothing, and a real false-BLOCKED surfaced regardless of sampling, since
+BLOCKED always does.
 
 ## Honest note
 

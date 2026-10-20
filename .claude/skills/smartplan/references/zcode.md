@@ -37,10 +37,10 @@ Load this only when the session is ZCode. For the flow itself, see `flow.md`.
 A desktop **Agentic Development Environment** from Z.ai — not a
 CLI, not an IDE fork. Electron, with macOS (Apple Silicon + Intel), Windows
 (x64 + ARM64) and Linux (x64 + ARM64; AppImage, DEB and RPM, no Beta marker)
-installers. Vendor's current release is **v3.15.3, 2026-10-13** (changelog, read
-2026-10-13). It follows 3.14.4 (09-29, drops the CAPTCHA on free-tier
-requests), 3.14.5 (10-09) and 3.15.1 (10-12). 3.15.3 fixes the app hanging
-on exit during updates, and an upgrade from 3.15.1 may still hang.
+installers. Vendor's current release is **v3.16.2, 2026-10-20** (changelog, read
+2026-10-20). It follows 3.15.3 (10-13, an exit-hang fix), 3.15.1
+(10-12), 3.14.5 (10-09) and 3.14.4 (09-29, drops the CAPTCHA on free-tier
+requests).
 Earlier releases: 3.12.3
 (2026-09-17, PDF/media previews, per-workspace plugins, an OpenCode Go
 provider template), 3.14.0 (2026-09-19, **dynamic workflows**, Office vs
@@ -58,8 +58,9 @@ was still on 3.14.3 at the 2026-10-13 read.
 **It's open source now.** Z.ai published `github.com/zai-org/ZCode` under
 Apache-2.0 on 2026-09-20: the clients, backend services, shared UI, and
 the Agent CLI and runtime. `main` moved to 3.14.3 on 2026-09-23, the build
-this box runs. Tag `v3.15.1` (`aac4755`, 2026-10-10) is the newest. No
-GitHub Release exists for 3.15.x. Pin a code-level claim to a version. "Code-read" below means
+this box runs, and to 3.16.2 (CLI 0.17.0) by 2026-10-20 through untagged
+sync commits. Tag `v3.15.1` (`aac4755`, 2026-10-10) is still the newest tag.
+The only GitHub Release is v3.14.3. Pin a code-level claim to a version. "Code-read" below means
 read from that source or the installed bundle, not run.
 
 ## The one fact that decides everything
@@ -133,6 +134,8 @@ The key is **`thoughtLevel`, not `reasoningEffort`**. The profile parser
 also reads four undocumented keys (code-read): `background`, `memory`,
 `permissionMode` (ignored in project files) and `skills`. Custom seats get
 the user and workspace `AGENTS.md` injected by default since v3.7.1.
+On `main` after 3.15.1, each `additionalDirectories` entry also adds
+`<dir>/.zcode/agents` as a namespaced project root (code read 2026-10-20).
 `injectAgentsMd: false` opts a leaf out. A custom `tools` list is
 exhaustive. Leave `Skill` off it and the seat can't invoke a skill. MCP
 tools need full `mcp__server__tool` names, with no wildcards. So this
@@ -374,7 +377,7 @@ Anthropic key, with ZCode supplying the harness. That is the configuration
 to prefer if you want the tiering policy to mean what it means everywhere
 else. It isn't parity yet. The 3.14.3 Anthropic template tops out at
 `claude-fable-5-1` and `claude-opus-5`, with no Opus 5.5. The OpenAI one
-tops out at `gpt-6-astra`, with no GPT-6 Sol or Luna (read 2026-09-22). The 3.15.1 source catalog still lacks them (read 2026-10-13). Opus
+tops out at `gpt-6-astra`, with no GPT-6 Sol or Luna (read 2026-09-22). The 3.16.2 source catalog (revision 33) still lacks them (read 2026-10-20). Opus
 5.5 is reachable only as a hand-added `claude-opus-5-5`. Two cautions before
 seating a Claude 5-series model. A hand-added model gets a 200K window
 unless its ID ends in `[1m]` or you enter one. And the bundle's Anthropic

@@ -26,6 +26,7 @@ every finding becomes over-engineering (`code.claude.com/docs/en/best-practices`
 
 - Protocol
 - C++ gamedev leaves
+- UI and visual leaves
 - Scouting / recon leaves
 - Review / audit output — findings are a work queue, not a verdict
 - Script-assisted verification (mechanical leaves)
@@ -71,8 +72,8 @@ every finding becomes over-engineering (`code.claude.com/docs/en/best-practices`
    rules and file anything further as a Note. That seat dedupes against
    what this layer already filed.
 6. Report with exactly one verdict template below — **PASS**, **FAIL** or
-   **UNKNOWN** — and grade each dimension separately: steps 1–5 are five
-   grades, not one impression, so one clean acceptance re-run never softens
+   **UNKNOWN** — and grade each dimension separately on its Grades
+   line: steps 1–5 are five grades, not one impression, so one clean acceptance re-run never softens
    the scope or conventions grade. On a high-risk leaf give each dimension
    its own isolated judge rather than one prompt judging correctness,
    conventions and scope at once.
@@ -86,6 +87,17 @@ pass can't see. The brief's **Engine Profile** (`vanilla` · `custom` ·
 `unreal`) gates its profile-specific checks. A blocking finding is a
 **FAIL** under CHANGE with the category named, non-blocking is a PASS
 Note. Skip for non-C++/non-gamedev leaves.
+
+## UI and visual leaves
+
+Verify from the render, never the diff. Layout, contrast, overflow and
+spacing don't show in CSS or markup source, so a verifier reading only
+the diff shares the executor's blind spot. Screenshot each changed page
+at the widths it ships at, judge the images, and confirm the content
+outside the change is byte-identical. Emulate a phone width rather than
+shrinking a headless window: Edge floors its viewport at 504px (measured
+2026-10-19), so a 390px shot is a cropped 504px layout.
+A design linter's pass checks its own mechanical rules, never the design.
 
 ## Scouting / recon leaves
 
@@ -134,10 +146,6 @@ stage first (mandatory), then the model pass **batched** (§ Batch) **and
 sampled** on homogeneous waves ≥5 — verify ⌈N/3⌉, all on any failure —
 declared at the plan gate. Shared-blind-spot classes (C++ UB, concurrency,
 templates, security) are exempt and keep the full model verifier at tier.
-**Untrialed levers, recorded not adopted:** a two-sample Cheap agreement
-gate (arXiv:2509.21837, Trust-or-Escalate ICLR-25) and continuous scoring
-(arXiv:2607.05391). The gate needs § Hard rules' Cheap-verifier ban amended
-first, and neither fixes cross-family bias.
 
 ## Batch verification (same-class waves)
 
@@ -194,6 +202,7 @@ PASS: <one-line task name>
 Acceptance re-run:
 $ <command>
 <pasted real output>
+Grades: auth <ok|✗> · acceptance <…> · scope <…> · change <…> · conventions <…>
 Notes: none | <non-blocking observations>
 Sweep: least-confident <…> · missing <…> · 3-month <…> · assumed <…>
 ```
@@ -203,6 +212,7 @@ Sweep: least-confident <…> · missing <…> · 3-month <…> · assumed <…>
 ```
 FAIL: <one-line task name>
 Reasons: <numbered, each tied to a brief section — AUTHORIZATION / ACCEPTANCE / FILES / CHANGE / NON-GOALS / CONVENTIONS / VERIFY FIRST>
+Grades: auth <ok|✗> · acceptance <…> · scope <…> · change <…> · conventions <…>
 Evidence: <re-run output or diff excerpt per reason>
 Smallest fix: <the minimal change that would flip this to PASS>
 Sweep: least-confident <…> · missing <…> · 3-month <…> · assumed <…>
@@ -258,7 +268,7 @@ Sweep: least-confident <…> · missing <…> · 3-month <…> · assumed <…>
     lands** — T30 (2026-07-25) saw Opus 4.8 *and* 5 serve un-gated on a
     previously-refusing account, so check rather than assume the Pro+/Max
     gate. Where it is gated the Strong verifier is the
-    cross-family peer (Gemini 3.8 Flash / GPT-5.6 Terra, per Family
+    cross-family peer (Gemini 3.8 Flash / GPT-6.1 Sol, per Family
     decorrelation below), *never* a silent fall-back to
     Sonnet-judging-Sonnet. Name the actual verifier at the gate. With
     neither on offer, or the ask declined, the strongest fresh model
@@ -278,23 +288,17 @@ Sweep: least-confident <…> · missing <…> · 3-month <…> · assumed <…>
   spots — prefer a cross-family verifier when the harness offers one, at
   minimum a different instance. Current picks (registry is the source of
   truth, re-pinned 2026-09-16): on Copilot, Cheap leaves → **Gemini 3.8
-  Flash** (or Sonnet 5.5); **GPT-5.4** only when the executor is not an
-  OpenAI model, since the Cheap seat is OpenAI (GPT-6 Luna alone from
-  2026-09-23) and would be same-family; never mini/nano
-  tiers. GPT-5.4 leaves Copilot
-  2026-10-19 and its named successor Sol is Pro+-gated, so plain Pro's
-  cross-family pool after that date is Gemini 3.8 Flash and Grok 4.7.
-  At max-savings a fresh
+  Flash** (or Sonnet 5.5), never mini/nano tiers. Plain Pro's
+  cross-family pool is Gemini 3.8 Flash and Grok 4.7. At max-savings a fresh
   Luna runs Cheap leaves' scripted acceptance instead (`modes.md`). It
   measures Mechanical, so judgment returns UNKNOWN. Mid and Strong leaves (Sonnet, Opus, or GPT-6.1 Sol) →
-  **Gemini 3.8 Flash** (0.75/3.75, cost-sensitive, Implementer-class,
-  ungated on Copilot Pro. Its predecessor 3.6 Flash earned the seat on
-  measured recall. 3.8 caught 13 of 16 on T42, level with Terra at a
-  seventh of the cost, so C++ UB leaves take a Strong verifier) or, on a
-  non-GPT executor, **GPT-5.6 Terra** only when its thoroughness edge
-  earns ~7× the cost. **Measured (T18, Gemini 3.1 Pro): tied Terra on seeded C++
-  recall, 14/15 each, at 47% the cost at July prices. T34 cleared 3.6 Flash
-  at 8/8, before 3.8 took the pin untested** — don't reach for the pricier judge by habit.
+  **Gemini 3.8 Flash** (0.75/3.75, Implementer-class, ungated on Copilot
+  Pro. It caught 13 of 16 on T42, level with Terra at a seventh of the
+  cost, so C++ UB leaves take a Strong verifier) or, on a non-GPT
+  executor, **GPT-6.1 Sol** when a Strong judge earns its higher price. GitHub
+  names Sol the successor for Terra's 2026-11-16 retirement. It's
+  unmeasured on T42 and T34 and Pro+ only. Plain Pro has no Strong
+  cross-family peer. Don't reach for the pricier judge by habit.
   Copilot's built-in rubber-duck critic (default on from CLI 1.0.58,
   auto-invoke off, every session family from 1.0.87) runs on an
   opposite-family model. It's a second opinion, not a verifier: no

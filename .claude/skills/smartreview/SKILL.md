@@ -135,10 +135,8 @@ report's free-text fields (`<what's wrong>`, `<why unsure>`, not the counts,
 rule IDs, or category headings) follow `modes.md`'s caveman register.
 **Default here is max-savings** (caveman *ultra*): nothing is lost
 compressing a report no human will read. It replaces smartplan's
-per-harness *shipped default* and sits on that same bottom rung of
-`modes.md` § Setting it, so all three levels above still beat it, first one
-set winning: an explicit per-invocation ask, a brief's `MODE:` line, then
-the project's `{{MODE}}` token. File paths, rule IDs, and quoted code stay
+per-harness *shipped default*, so any mode set above it still wins
+(`modes.md` § Setting it). File paths, rule IDs, and quoted code stay
 byte-verbatim regardless, as does **a BREAKING finding's failure
 description** — that sentence is the one a human reads first. Run
 interactively, the report stays full prose per `modes.md`'s human-facing

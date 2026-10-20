@@ -257,6 +257,11 @@ matter specifically to a fan-out run:
   2026-09-22). The real cost of going long isn't dollars, it's
   **context rot** — accuracy and recall decay as the window fills — so 1M
   buys room, not a reason to stop compacting with judgment.
+- **Idle compaction (Claude Code 2.1.290+).** On a long thread left idle,
+  Claude Code can compact it shortly before its prompt cache expires. Set
+  `idleCompaction: false` to turn that off (code.claude.com prompt-caching,
+  read 2026-10-20). Measure before a benchmark arm keeps it on, since the
+  compaction itself rewrites the prefix.
 - **Cross-session persistence.** `run-state.md` (flow.md step 3) and
   `contracts.md` (step 1) — both shapes defined in `artifacts.md`, same
   directory — already carry a capped-then-resumed run's state; the risk is a
@@ -726,7 +731,9 @@ own level and everything after it:
   change effort mid-conversation, and a differing per-message effort
   returns a 400. Models without per-message effort, Fable 5 included,
   also return a 400. A top-level effort change starts
-  the cache over.
+  the cache over. On-demand compaction doesn't carry a per-message effort
+  level over either. Turns after it run at the top-level `output_config.effort`,
+  or the model default, until a later message sets a level (read 2026-10-20).
 - **Dropped thinking blocks** invalidate the messages cache from that
   block onward. The API drops a Fable 5.1 or Mythos 5.1 thinking block
   that isn't preserved on a request, for example one replayed to an

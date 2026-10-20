@@ -38,8 +38,10 @@ invoke anything.**
 
 1. **Plan** on the planner seat (matrix below). *(judgment)* Ambiguity that
    would change the plan's *shape* — scope boundaries, competing readings,
-   unstated edge-case handling — is asked about **before** decomposing;
-   skip when the ask is unambiguous.
+   unstated edge-case handling — is asked about **before** decomposing.
+   Walk the open branches one question at a time, each with your
+   recommended answer, until none would change the shape. Record the
+   answers in the persisted plan. Skip when the ask is unambiguous.
    **Bigger-system plans get a wiring-diagram offer:** when the plan spans
    multiple subsystems or reshapes how they connect and `smartdiagram` is in
    the catalog, ASK here (one line) whether to build or update it, and
@@ -84,7 +86,9 @@ invoke anything.**
    the session model. Seat every leaf under the **cost ceiling**
    (`routing.md`): the initial pick never prices above the incumbent,
    and every climb is a named gate. Fire every ready, disjoint-FILES leaf **concurrently**;
-   one-at-a-time dispatch wastes the fan-out. **Stagger for cache:** a
+   one-at-a-time dispatch wastes the fan-out. A leaf is **ready** once
+   every leaf in its `blocked-by` has `passed`. Dispatch it at that pass,
+   within the wave cap, not at the wave's end. **Stagger for cache:** a
    cache entry is readable only once its first response starts streaming —
    dispatch ONE leaf, await first output, then fire the rest so siblings
    read the shared prefix at 0.1× instead of each paying the cold 1.25×
@@ -128,8 +132,10 @@ invoke anything.**
    assumed — each with its recommendation inline, never a dot-separated
    chain (the per-leaf half in `check.md` § Reflective sweep stays terse,
    it's agent-consumed). Then at most ONE optional unrequested-improvement
-   offer (never pre-built) and ONE session-retro line; a retro that names a
-   rule gap routes into "Evolving this skill".
+   offer (never pre-built) and ONE session-retro line. It names the worst
+   friction and its environment fix (a missing check, a steering-file rule,
+   a tool), landed as an executable check where one fits. A rule gap
+   routes into "Evolving this skill".
 6. **Escalate** on two strikes — exactly one tier, ESCALATION REPORT
    attached (canonical rule below).
 
@@ -152,7 +158,7 @@ at the gate — full procedure in `routing.md` § Seat eligibility. An explicit
 | --- | --- | --- |
 | **Default** | **Opus 5.5** | Multi-file, cross-cutting, ambiguous, or any plan whose blast radius you can't bound at a glance. |
 | Drop down (on fit) | Sonnet 5.5 | The plan is unmistakably small, bounded, single-domain, unambiguous. |
-| Max (opt-in) | **Fable 5.1** | The hardest architecture/decomposition decisions. **Planning only.** |
+| Max (opt-in) | **Fable 5.1** | By ask, on evidence: an Opus plan that already failed at integration, or the spiral guard's diagnosis on a never-Cheap row. **Plans and diagnoses, never a fix.** |
 
 This is the balanced baseline. `modes.md` § The matrix moves it per mode
 (budget: Sonnet default, max-savings: Sonnet always).
@@ -171,7 +177,7 @@ a verdict**: reproduce before acting, log every cap (`check.md` § Review).
 | Choice | Model | Floor for |
 | --- | --- | --- |
 | **Cheap** | Haiku 5.5 | Mechanical, single-concern, verifier-checkable leaves (renames, formatting, codemods, boilerplate-from-exemplar) — only via smartexec **behind smartcheck**. Fails silently; never unverified. (Scouting: Cheap-floor, no-diff — step 4's spot-check path, not smartexec.) |
-| **Mid** | The newest Sonnet | Everything else — briefed/correctness-sensitive leaves, and anywhere the check can't be scripted. |
+| **Mid** | Haiku 5.5 at low on Claude Code (T47), else the newest Sonnet | Everything else — briefed/correctness-sensitive leaves, and anywhere the check can't be scripted. Never-Cheap rows and the first fail-twice: Sonnet. |
 | Reserve | Opus 5.5 | An *irreducibly* cross-cutting leaf (a mini-plan), or a fail-twice target. Not "hard algorithm." |
 
 **Two guardrails:** (1) **Bounce breakeven** — weaker-first *raises* token
@@ -182,11 +188,11 @@ failure is *checkable*; where executor and verifier share a blind spot
 (C++ UB, concurrency, templates, security) the floor stays Sonnet.
 
 **Effort is a second axis** — Cheap leaves run low/medium effort; a planner
-escalation raises effort too (Claude Code: frontmatter `effort:` /
-`--effort`; Copilot: `--effort` or seat `reasoningEffort:`, ladder none–max; reasoning bills as
-output). Pin it in the **seat** — a Claude Code `Agent()` call takes no
-`effort` param and Copilot's `--effort` is session-global, so neither harness offers
-a per-dispatch drop. Cheap seats ship pinned low, the Mid seats high. **Output verbosity is the third notch**:
+escalation raises effort too. Claude Code: frontmatter `effort:`, or an `Agent()` call's `effort` from 2.1.292.
+Copilot: `subagents.agents.<name>.effortLevel`, since dispatch ignores a
+seat's `reasoningEffort:` (ladder none–max). Reasoning bills as output.
+Pin it per seat, since Copilot's `--effort` is session-global. Cheap
+seats run low. **Output verbosity is the third notch**:
 output tokens price ≈5× input, so terse executor blocks and the lean
 default style are the fan-out norm.
 
@@ -211,8 +217,8 @@ the leaf gets one fresh retry at the top tier allowed, report attached,
 then returns as the best attempt with its caveats (`check.md`).
 Never silently re-run; never skip tiers. Attempt counts persist in
 `run-state.md` and survive a resume. **Terminal case:** an Opus strike-out
-has no higher implementer tier (Max/Fable is planning-only, never an
-escalation target) — the orchestrator takes the leaf over itself,
+has no higher implementer tier (Fable plans and diagnoses, never takes
+a leaf) — the orchestrator takes the leaf over itself,
 in-context, report attached, offering a stronger session first when its
 seat is below Strong. The same arithmetic governs the inline route
 (SKILL.md § Spiral guard).
@@ -254,15 +260,11 @@ most of this flow **cannot ship there**, so read its verdict table first.
   parallel edits). Plan-feeding audits dispatch as `fork`: warm cache, but
   it **always runs the session model and ignores `model:` silently** — a
   context lever, never a tier one.
-- **Honesty:** whether a routed tier *lands* is contested — #43869 open, no
-  assignee (re-checked 2026-08-05). But `/usage` **does** attribute
-  per-model: its `Usage by model:` block prints a token line per model, so
-  run a cheap wave and look for that model's line. An all-Opus breakdown
-  after a Haiku wave is free in-harness evidence the tier didn't land (on a
-  subscription seat the dollars aren't a bill, the attribution still is).
-  A rerouting gateway likely shows the alias asked for (`claude-code.md`).
-  A silently failing lever makes tiering cost-additive, so `/model opusplan`
-  stays the routing-free fallback when the core rule must be guaranteed.
+- **Honesty:** whether a routed tier *lands* is contested (#43869 open).
+  Confirm it from `/tasks` or `/usage`'s per-model lines, never the
+  dispatch (`claude-code.md`). A silently failing lever makes tiering
+  cost-additive, so `/model opusplan` stays the routing-free fallback
+  when the core rule must be guaranteed.
 - **Undo:** background subagent edits land outside the session's
   checkpoints, so `/rewind` won't restore them — revert with git. A forked
   skill with `background: false` keeps rewind working, costing concurrency.

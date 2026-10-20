@@ -36,7 +36,7 @@ guardrail already refuses to floor low.
 Opus-comparable strength there is the cross-family
 verifier — **Gemini 3.8 Flash** (0.75/3.75; T18 measured 3.1 Pro, T34
 cleared 3.6 Flash at 8/8, and 3.8 took the pin 2026-09-16 untested) or,
-on a non-GPT executor, GPT-5.6 Terra — per
+on a non-GPT executor, GPT-6.1 Sol — per
 `check.md` § Family decorrelation. The registry classes Gemini 3.8 Flash
 **Implementer**, level with Sonnet 5 rather than with Opus (reclassified
 2026-09-07). Naming it here is a deliberate exception for these six
@@ -56,8 +56,12 @@ right default on a UE5 gameplay leaf — not the priciest same-goal one.
 2026-10-02 (changelog 2026-09-03). GitHub names **Gemini 3.8 Flash** the
 successor, same 0.75/3.75 promotional price through 2026-12-31. The seat
 pin moved to it on 2026-09-16, but nothing has run 3.8 Flash against T34's
-seeded fixture. For these six categories, use GPT-5.6 Terra as the
-cross-family verifier until a trial clears it, on a non-GPT executor.
+seeded fixture. Copilot retires GPT-5.6 Terra on 2026-11-16 (changelog
+2026-10-15, read 2026-10-20). For these six categories, use GPT-6.1 Sol as
+the cross-family verifier until a trial clears it, on a non-GPT executor.
+GitHub names Sol the successor for Terra's retirement. Sol is
+unmeasured on T42 and T34. Terra caught 13 of 16 on T42. Sol is Pro+ and
+up. On plain Pro the verdict says the tier sat below the floor.
 With a Sol model executing, use the Strong Opus pin or name the
 same-family pairing in the verdict (`check.md` § Family decorrelation). The date is Copilot's alone. On Google's own API
 the model stays stable with no announced shutdown.

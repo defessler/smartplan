@@ -12,12 +12,15 @@ removal it is also the run's **outcome record**: close each row with final
 status, attempts, and a note carrying any escalation report, over-tier
 override, or script path.
 
-| leaf | status | brief-hash | tier | attempts | oracle | note |
-| --- | --- | --- | --- | --- | --- | --- |
-| leaf-2 (utils: retryWithBackoff) | passed | `a1c9f2e` | Sonnet | 1 | 1 `pytest -k retry` | smartcheck PASS, wave 1 |
-| leaf-3 (importer) | dispatched | `7e04b31` | Cheap | 2 | 1 `pytest -k importer` | FAIL strike 1; re-dispatched, awaiting smartcheck |
+| leaf | status | blocked-by | brief-hash | tier | attempts | oracle | note |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| leaf-2 (utils: retryWithBackoff) | passed | none | `a1c9f2e` | Sonnet | 1 | 1 `pytest -k retry` | smartcheck PASS, wave 1 |
+| leaf-3 (importer) | dispatched | leaf-2 | `7e04b31` | Cheap | 2 | 1 `pytest -k importer` | FAIL strike 1; re-dispatched, awaiting smartcheck |
 
 - **status** is exactly one of `dispatched`|`passed`|`failed`|`escalated`.
+- **blocked-by** — the leaves whose output this one consumes or whose
+  renames it reads, from flow.md step 1's pair test. A leaf is ready once
+  all of them are `passed`. A slow sibling never stalls an unrelated chain.
 - **brief-hash** — short hash of the compiled brief (or the plan's task
   text for a Sonnet-tier leaf): lets a resume tell a stale row (brief
   changed → re-brief, re-dispatch) from a current one.

@@ -46,12 +46,13 @@ of the per-invocation read.*
   (probed 2026-10-08 on 2.1.294: a `low` seat ran `high`). Otherwise a
   seat's frontmatter `effort:` carries it, or an `agent()` opt in a
   workflow script. The Mid implementer pins
-  `medium` (T44), the verifier `high`, the Cheap seats `low` (live on
+  `low` on Haiku (T47), so a Sonnet dispatch of it passes `effort: medium`.
+  The verifier pins `high`, the Cheap seats `low` (live on
   Haiku 5.5). A pin beats `/effort` and
-  `--effort ultracode`'s xhigh. It also rides a per-call `model:`. A Strong
-  `model: opus` escalation then runs Opus 5.5 at medium. Escalate a Cheap
-  leaf by switching seat, never by `model:`. Its low pin would ride
-  along. Only `CLAUDE_CODE_EFFORT_LEVEL`, `auto` included, outranks a
+  `--effort ultracode`'s xhigh. It also rides a per-call `model:`. So a per-call
+  `model:` on the low-pinned implementer passes `effort: medium` too,
+  for a Sonnet or an Opus escalation alike, and a failed Cheap leaf
+  escalates the same way. A bare `model:` would run it at low. Only `CLAUDE_CODE_EFFORT_LEVEL`, `auto` included, outranks a
   pin. A `maxEffortLevel` cap clamps one. An unpinned seat takes an
   explicit session level, else its own model's saved level or default.
   Both links re-probed 2026-10-08 on 2.1.294. Opus 5.5, Sonnet 5.5 and
@@ -83,9 +84,9 @@ of the per-invocation read.*
   switches the session to Opus, which stays after `/fast` goes off.
   Don't let it stand in for a tier drop.
   <!-- claim:cc-fast-mode-is-not-a-model-downgrade -->
-- **A seat's window is sized by its own model, not yours** — five Haiku
-  4.5 seats give five 200k windows, not five 1M (Haiku 5.5 has 1M). The beyond-one-context
-  argument only holds for same-tier fan-out, forks, or Sonnet seats.
+- **A seat's window is sized by its own model, not yours.** The current
+  aliases all carry 1M. A legacy pin like Haiku 4.5 gives 200k. The
+  beyond-one-context argument holds only where the seats' windows match.
 - **Fan-out mechanism:** subagents run **background-by-default** (since
   v2.1.198) — wide dispatch
   is just *fire every Agent call*, then monitor the agent panel.
@@ -202,11 +203,9 @@ unchanged. Neither startup nor `/status` shows one. The parent-side error
 text names the model. `modelsUsed` records the swap. Track it alongside
 allowlist substitution and #43869.
 
-**Partial fixes:** v2.1.211 stopped an override reverting to the parent on
-resume or follow-up, so multi-turn dispatches are tier-safe only on
-≥2.1.211, and v2.1.222 covers the allowlist case. #43869 stays open, so
-treat "the cheap tier landed" as unconfirmed until `/tasks` shows the
-model (or `/usage` the line).
+**Partial fixes:** v2.1.211 (resume and follow-up) and v2.1.222 (the
+allowlist case). #43869 stays open, so treat "the cheap tier landed" as
+unconfirmed until `/tasks` shows the model (or `/usage` the line).
 
 **Measurement hazard: the safety fallback.** A content-flagged request
 re-runs on a different model and the **session continues** there. It can
@@ -269,8 +268,7 @@ Three dispatch-construction rules (each live-measured 2026-07-11):
   lands on the lead's *priciest* one. Precedence, first match winning: the
   model your spawn prompt names · a subagent definition's `model:` (where `inherit` picks the lead's)
   · `CLAUDE_CODE_SUBAGENT_MODEL` when set to anything but `inherit` · the
-  lead's current model. **Before v2.1.251 the env var came first.** Name the
-  model in the spawn prompt to be sure. Reserve teams for adversarial /
+  lead's current model. Name the model in the spawn prompt to be sure. Reserve teams for adversarial /
   competing-hypothesis review. Subagent fan-out stays the default.
   **A live hazard:** with teams enabled, an Agent call carrying a `name`
   launches a *teammate*, which reports via idle notification rather than
@@ -317,7 +315,11 @@ warn-only instance lives in the source repo at `.claude/settings.json` +
 `.claude/hooks/`, described on that page. Its note rides
 exit-0 JSON (`systemMessage`, `additionalContext`), since exit-0 stderr
 reaches only the debug log. Flip to hard-deny
-via the one-line opt-in shown in that reference.
+via the one-line opt-in shown in that reference. The same instance wires
+a `SessionStart` hook on matcher `compact` (`rearm-after-compact.sh`).
+When a `run-state.md` sits at the project root it tells Claude to re-read
+`flow.md`, `artifacts.md` and `run-state.md`, the references compaction
+drops.
 
 ## Structural tool-lockdown (shipped seats)
 
@@ -337,12 +339,13 @@ contested resolution order (#43869, above), so confirm the tier with
 ## Cost levers (researched 2026-07-13 — sources: the development repo's research notes)
 
 - **Fork plumbing** (tier caveat above, for `subagent_type: fork` and
-  `/subtask`): **forking is on by default since v2.1.232**. Claude can
-  pick a fork unprompted. The caveat then hits dispatches you never asked for.
-  The flip is **interactive-only**: a `claude -p` or Agent SDK arm runs
-  with fork off unless `CLAUDE_CODE_FORK_SUBAGENT=1`. An interactive and
-  a headless arm of one measurement then differ in more than the
-  harness. Untyped Agent calls still resolve general-purpose.
+  `/subtask`): **forking is on by default since v2.1.232** in an
+  interactive session, and since v2.1.302 in `-p`, the Agent SDK, the desktop
+  app and VS Code too. Claude can pick a fork unprompted. The caveat then
+  hits dispatches you never asked for.
+  A headless arm forks too, since v2.1.302 (read 2026-10-20).
+  `CLAUDE_CODE_FORK_SUBAGENT=0` turns that off. An arm that must not fork
+  needs it set. Untyped Agent calls still resolve general-purpose.
   `/subtask` is the in-session fork (v2.1.212). `/fork` copies the session
   into a new background one. A `context: fork` skill is no fork despite
   the name: it starts a fresh subagent with no history, tiered by its own
@@ -385,8 +388,10 @@ contested resolution order (#43869, above), so confirm the tier with
   that suppresses background model calls specifically).
 - **Compaction:** `/autocompact` (saved as `autoCompactWindow`, 100K to
   1M), `--autocompact` per launch, or `CLAUDE_CODE_AUTO_COMPACT_WINDOW`,
-  which wins and takes a plain integer only: `500k` reads as 500 and
-  clamps to 100K. `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` can only lower the
+  which wins. From 2.1.304 it takes `k` and `M` suffixes
+  (`500k`, `1M`). A bare number is still raw tokens. `500` clamps to 100K
+  with a warning. An unusable value is ignored with a warning. The next
+  source applies. `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` can only lower the
   threshold, subagents included. Subagent frontmatter takes
   `autoCompactWindow` (2.1.296). Earlier compaction shrinks per-turn
   re-reads. Each compact busts the prefix, though. Measure before

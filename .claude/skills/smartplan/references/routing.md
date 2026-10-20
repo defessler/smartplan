@@ -37,9 +37,9 @@ which model sits in each tier** — edit classifications there, not here.
 
 | Tier | Anchor model | Character |
 | --- | --- | --- |
-| **Max** | Fable 5.1 *(where exposed)* | Hardest architecture/decomposition *decisions* only. Never research, audit, or implementation. |
+| **Max** | Fable 5.1 *(where exposed)* | Hardest architecture/decomposition *decisions*, and a spiral diagnosis on a never-Cheap row, by ask on the evidence `flow.md` names. Never research, audit, or implementation. |
 | **Strong** | Opus 5.5 (+ cross-vendor Reasoning-class peers) | Planning escalation, cross-cutting judgment, brief-writing at fan-out. |
-| **Mid** | The newest Sonnet (GPT-6.1 Sol first on Copilot) | Near-frontier implementer and default verifier. The workhorse floor. |
+| **Mid** | Haiku 5.5 on Claude Code (T47), Sonnet on never-Cheap rows · GPT-6.1 Sol first on Copilot | Near-frontier implementer and default verifier. The workhorse floor. |
 | **Cheap** | Haiku 5.5 on Claude Code (T45) · GPT-6 Luna (Copilot), + Mechanical-class peers | Tightly-scoped leaves behind a verifier. Fails *silently* — never unverified. |
 | **Script** | No model — an existing script | A deterministic action an already-written script performs. Zero cost, zero drift. |
 
@@ -47,8 +47,7 @@ Both Lunas measure Mechanical (AA 37.3 and 38.1, `model-classes.md`). GPT-6 Luna
 holds Copilot's Cheap seat and is its session ceiling (`copilot.md`).
 Class decides which leaves one may take. The seat decides its ceiling.
 
-**Dated 2026-09-29:** Sonnet 5.5 and 5 list at $2/$10, the standard price
-(Sonnet 5's $3/$15 step was cancelled 2026-08-10). Opus 5.5 lists at $4/$20. So
+**Dated 2026-09-29:** Sonnet 5.5 and 5 list at $2/$10. Opus 5.5 lists at $4/$20. So
 Opus→Sonnet is 2× on the current Opus, down from 2.5× on Opus 5. A
 fallback from Opus 5.5 to Opus 5 or 4.8 is a climb in price.
 
@@ -57,9 +56,10 @@ serves Claude at 264K against a native 1M (`copilot.md`, read 2026-08-06,
 before Opus 5.5). So **"beyond one
 context" is a live regime there and nearly unreachable in Claude Code: the
 same task routes differently per harness.** Within one, a subagent's window
-is its *own* model's — five Haiku 4.5 seats give five 200k, not 1M — so
-scale argues for fan-out only at the same tier, via a fork, or on Sonnet
-seats. Routing down shrinks the window you fanned out to get.
+is its *own* model's, not the session's. So
+scale argues for fan-out only on seats whose window matches yours, or
+via a fork. Routing down to a smaller-window model shrinks the window you
+fanned out to get.
 
 ## Routing table
 
@@ -68,12 +68,13 @@ seats. Routing down shrinks the window you fanned out to get.
 | Architecture, planning, decomposition, ambiguous scope | **Planner seat** — Opus default, drop-on-fit per flow.md | N× blast radius. Never Mechanical-class. |
 | Audit / review / synthesis feeding a plan | **Planner seat** (cap Opus, never Fable) | A weak audit cascades into a weak plan. |
 | Writing leaf briefs | **Planner seat**; bias up a tier before a wide fan-out | Brief quality is bought once, reused N times. |
-| Leaf implementation from an approved brief | **Mid** | Sonnet lands briefed leaves at near-Opus parity. |
+| Leaf implementation from an approved brief | **Mid** | Haiku 5.5 matched Sonnet on coding and planning at under a tenth of the cost, and missed blocking I/O and determinism defects Sonnet caught (T45, T47). |
 | Leaf implementation, *single-concern + scripted acceptance check* | **Cheap** — only via smartexec behind smartcheck | The family's point. No brief or no verifier → route Mid. |
 | Mechanical transforms: renames, formatting, codemods, boilerplate-from-exemplar, test skeletons, docstrings, commit/changelog text | **Cheap** *(lone leaf → Mid, hard-floor #4)* | Imitation work — give an exemplar; Cheap-class models imitate far better than they follow prose. |
 | Verifying a leaf | **Floor tracks the executor** — Mid for Cheap leaves, Strong for Mid/Strong leaves (`check.md` § Tiering) | Fully scripted zero-judgment checks may drop to Cheap. Never the executing instance. Max-savings on Copilot: a fresh Luna verifies Cheap leaves instead (`modes.md` matrix). |
 | Scouting: find files/symbols/usages, compress a subsystem into a context pack | **Cheap** | Cheap reads feeding a strong decision. No diff → no smartcheck; the consumer spot-checks load-bearing facts (`check.md`). |
 | Security-sensitive: authn/authz, secrets, crypto, input validation | **Mid**, never Cheap | Verifier-catchability guardrail. |
+| UI and visual design: layout, styling, a component's look | **Mid** on Sonnet, never Cheap | No executable oracle for design, so pre-flight signal #1 always fires. Design was trialed on Sonnet only, so dispatch it on Sonnet where the Mid seat is Haiku. Verify from the render (`check.md` § UI and visual leaves). |
 | Irreducibly cross-cutting leaf (a mini-plan) | **Strong** | A planner escape, not a "hard leaf." |
 | Conversation, judgment calls, tradeoffs with the human | Session's model | Honor the live choice. |
 
@@ -137,9 +138,8 @@ it **didn't know enough** → raise the model; it **didn't try hard enough**
 → raise effort. A briefed leaf missing on thoroughness wants effort first,
 and that's usually cheaper. Seat effort at plan time, next to the tier.
 
-- **Not every seat has the dial**, and the hole is bigger than it looks.
-  Haiku 4.5 and Sonnet 4.5 have **none**; `xhigh` is missing on Opus 4.6
-  and Sonnet 4.6. **T36 (2026-08-05): on Sonnet 5 via Copilot the dial moved
+- **Not every seat has the dial.** Legacy rows like Haiku 4.5 and Sonnet
+  4.5 have none (`model-classes.md`). **T36 (2026-08-05): on Sonnet 5 via Copilot the dial moved
   nothing on the BILL below `max`** — `none`/`low`/`medium`/`high` within
   0.4%; only `max` moved it (1.92×). Quality tied everywhere, but on a task
   `none` already aced, so that's a ceiling, not parity evidence.
@@ -148,8 +148,10 @@ and that's usually cheaper. Seat effort at plan time, next to the tier.
 - **Low effort means fewer tool calls**, so an underspecified brief fails
   *harder* there — it raises the bar on brief quality. A low-effort
   executor can also stop noticing it's stuck, which weakens its BLOCKED.
-- **A seat's effort pin lives in its frontmatter:** `effort:`, or
-  `reasoningEffort:` on Copilot (`copilot.md`). `--effort` sets the session.
+- **A seat's effort pin lives in its frontmatter** (`effort:`) on Claude
+  Code. Copilot dispatch ignores `reasoningEffort:`. Its pin is
+  `subagents.agents.<name>.effortLevel` (`copilot.md`). `--effort` sets
+  the session.
 
 ## Seat eligibility — mapping a user-named roster
 
@@ -236,9 +238,8 @@ deterministic list-price check: exit 1 means above on both axes.
 row by its measured cost per task at the effort it runs, plus its retries,
 escalation and verify, never by list price alone. So try the cheaper row
 first on any class it lands under the bounce breakeven, and climb only
-where measured bounces make it the dearer pick. T43: Luna at medium
-matched Sol on semver2 for a thirteenth of the credits, while Sonnet
-renamed for less than Haiku ($0.10 against $0.13) in half the time.
+where measured bounces make it the dearer pick. T45: Haiku 5.5 at low
+matched Sonnet 5.5 on rename and semver2 for 7% and 30% of its cost.
 
 **Climbs above the seat stay legal only through the named gates** — the
 ask-first Seat ceiling (SKILL.md), fail-twice escalation with its report
@@ -311,13 +312,9 @@ t41-cost-ceiling-validation-prereg.md`.
 
 Dispatch mechanics live in flow.md §A/§B and their deep references
 (`claude-code.md`, `copilot.md`) — don't re-derive them here. **Once per
-session, verify reality.** Claude Code's `/usage` Session block prints
-`Usage by model:` lines with per-model token counts and a locally-computed
-dollar figure. On a Max/Pro seat those dollars aren't a bill, but the model
-attribution is real, which makes it the free tiering oracle: run a Cheap
-wave, then look for whether a line for that model appears at all. An
-all-Opus breakdown after a Haiku wave is in-harness evidence of the #43869
-silent-inherit (`claude-code.md`). Copilot: `/context` with `/experimental`
+session, verify reality.** On Claude Code, `/tasks` and `/usage`'s
+per-model lines show whether a Cheap wave's model ran at all
+(`claude-code.md`). Copilot: `/context` with `/experimental`
 (`/usage` is per-model totals only). Judge on **cost-per-merged-change**,
 not cost-per-token.
 

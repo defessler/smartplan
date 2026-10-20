@@ -98,9 +98,9 @@ avoid the accidents below.
 ## Budget Killers (the Anti-Patterns)
 
 Skipping any lever above costs you. Auto adds one more trap. On Pro+
-and up it can send a hard prompt to Opus 5, Opus 4.8, or GPT-6
-Astra, all priced well above the session model. Opus 5.5, GPT-6 Sol, and
-GPT-6 Luna aren't in Auto's pool, so you reach them only by picking them.
+and up it can send a hard prompt to Opus 5.5, Opus 5, Opus 4.8, or
+GPT-6 Astra, all priced well above the session model. GPT-6 Sol and GPT-6
+Luna joined Auto's pool too (read 2026-10-20).
 Stable CLI 1.0.89 (2026-09-28) lists GPT-6 Sol and GPT-6 Luna in its
 model picker and names `claude-opus-5.5`. Prereleases 1.0.89-1 and 1.0.89-0
 carried them first. Stable 1.0.90 (2026-09-30) adds GPT-6.1 Sol and also

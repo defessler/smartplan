@@ -93,19 +93,23 @@ inline still wins.
   the strongest model on offer at or below the seat, oracle first, a
   fresh context for any verify, and names the gap at the gate and in
   the verdict. Judgment that reader can't settle returns UNKNOWN.
-- **Claude Code roles** (author, 2026-09-23, Cheap moved 2026-10-13).
-  Haiku writes the mechanical Cheap leaves (T45). Sonnet writes every
-  other code change, a fail-twice leaf included: an Opus session briefs
-  `smartplan-implementer` and never edits code inline. An Opus verifier
+- **Claude Code roles** (author, 2026-09-23; T45, T47). Haiku at low
+  writes every leaf. Sonnet at medium takes never-Cheap rows and the
+  first fail-twice. An Opus session briefs `smartplan-implementer` and
+  never edits code inline. An Opus verifier
   checks every diff. Haiku also scouts.
 - **Spiral guard.** Two failed self-repairs against the same failing
   signature = STOP. Dispatch ONE fresh-context diagnosis, Mid where on
-  offer, instead of a third blind attempt, carrying the ESCALATION
+  offer (Fable by ask on a never-Cheap row, `flow.md`), instead of a
+  third blind attempt, carrying the ESCALATION
   REPORT — **task · tier history (each attempt, its verdict, one-line
   why) · evidence pasted byte-verbatim, never reworded or split up ·
   hypothesis · what the receiver should do differently** (shape: `flow.md`, which the inline route never
   loads, so it is named here). **Write the report out in full — referring to
-  it is not carrying it.** **Do not keep debugging here, and do not turn
+  it is not carrying it.** Brief the diagnosis in gated phases, each
+  written into its report before the next starts: reproduce the failure, narrow it to the
+  smallest input, state ONE falsifiable hypothesis, prove it with the oracle.
+  No fix before the proof. **Do not keep debugging here, and do not turn
   back to the user with questions instead** — the two failed attempts already
   hold everything the diagnosis needs, so asking for more input is the same
   stall as a third guess. A Cheap seat runs it at its own tier.
@@ -119,6 +123,8 @@ inline still wins.
   hasn't landed. Leave the executable oracle in the repo (compile step,
   assertion, fixture) so the next context meets it instead of recalling it.
   **Compaction re-injects skill bodies, NOT the references you read.**
+  Mid-run, re-read `flow.md`, `artifacts.md` and `run-state.md` before
+  the next dispatch.
 - **Cost mode.** Honor `{{MODE}}`
   (default max-quality; max-savings on Copilot — it meters credits per token).
   On an explicit budget ask or stated budget pressure, bias inline choices
