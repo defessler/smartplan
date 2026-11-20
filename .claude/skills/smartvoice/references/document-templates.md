@@ -1,13 +1,13 @@
 # Document Templates
 
-Part of the [`smartvoice`](../SKILL.md) skill's keyed voice profile layer — not the generic `defaultvoice.md`, which is self-contained and ships no scaffolds. These are **optional scaffolds, not mandates**. When you are modifying or extending an existing document, prefer THAT document's own template: infer its structure, mirror its headings and section order, and write the author's voice into it rather than reshaping it to anything below. The skeletons here are starting points for **brand-new documents only**, and even then you should adapt them freely, adding, dropping, reordering, and renaming sections to fit what the page actually needs. `<...>` = fill in. *(Optional)* marks a section that is especially commonly skipped, but treat every section as opt-in by page need. The voice and formatting rules live in the resolved profile, the generic anti-AI-slop layer in [`../SKILL.md`](../SKILL.md), and [`terminology.md`](./terminology.md) covers terminology.
+Part of the [`smartvoice`](../SKILL.md) skill's keyed voice profile layer — not the generic `defaultvoice.md`, which ships no scaffolds. These are **optional scaffolds, not mandates**. When modifying or extending an existing document, use THAT document's own template: infer its structure, mirror its headings and section order, and write the author's voice into it. The skeletons here are starting points for **brand-new documents only**. Adapt them freely: add, drop, reorder, and rename sections to fit the page. `<...>` = fill in. *(Optional)* marks a section that is commonly skipped, but every section is opt-in by page need. Voice and formatting rules live in the resolved profile, the generic anti-AI-slop layer in [`../SKILL.md`](../SKILL.md), and terminology in [`terminology.md`](./terminology.md).
 
 **`How To: <Feature>` tends to take one of three shapes, so pick by content depth, not the title:**
 1. **Deep reference**: a deep nested data hierarchy (e.g. `<Feature>` -> `<Sub-Feature>` -> `<Setting>`). Usually uses `How does it work?`, often a TOC, and sometimes a Reference section.
 2. **Tutorial**: a step-by-step build process. Usually uses `Core Concepts` + `Workflow: Step N`.
 3. **Setup/config**: a lighter "configure this asset" page (e.g. a setup/config asset). Usually skips `How does it work?`, `Core Concepts`, the TOC, and the Reference section.
 
-`Overview` first is about the only thing that stays constant. A `Debugger` section tends to show up whenever there is something to debug. Treat all of this as a habit, not a rule.
+`Overview` first is about the only constant. A `Debugger` section tends to show up whenever there is something to debug. These are habits, not rules.
 
 ---
 
@@ -101,9 +101,9 @@ A deep-reference page **may** end with an optional `Reference` / `Examples` sect
 
 ### 2. How-To page: Tutorial variant
 
-A good starting point when the page **teaches a build process step-by-step**. Title: `How To: <Feature>`. If you go this way, lean on one spine rather than blending it with the deep-reference or setup/config skeletons.
+A good starting point when the page **teaches a build process step-by-step**. Title: `How To: <Feature>`. Lean on this one spine rather than blending in the deep-reference or setup/config skeletons.
 
-This variant's TOC is the **unlabeled** form: an outline list placed directly **under the `Overview` heading**, with the real Overview prose immediately below the outline. There is no `Table of Contents` label and no `Other Pages` block.
+The TOC here is the **unlabeled** form: an outline list directly **under the `Overview` heading**, with the real Overview prose right below it. There is no `Table of Contents` label and no `Other Pages` block.
 
 ```
 How To: <Feature>
@@ -167,7 +167,7 @@ Q: <question or symptom>
 
 ### 3. How-To page: Setup/config variant
 
-A good starting point for a lighter **"configure this asset" page** with no deep hierarchy and no walkthrough. Title: `How To: <Feature>`. The body is a flat sequence of named asset/settings headings, and it usually skips `How does it work?`, `Core Concepts`, the TOC, and the Reference section.
+A good starting point for a lighter **"configure this asset" page** with no deep hierarchy and no walkthrough. Title: `How To: <Feature>`. The body is a flat sequence of named asset/settings headings. It usually skips `How does it work?`, `Core Concepts`, the TOC, and the Reference section.
 
 ```
 How To: <Feature>

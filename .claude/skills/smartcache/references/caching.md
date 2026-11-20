@@ -52,9 +52,10 @@ the conversation so far). Matching is **exact, not per-segment**: a change
 anywhere in the prefix invalidates everything *after* it, not just the part
 that changed.
 
-Exception: cache hits and refreshes on Fable 5.1 and Mythos 5.1 bill at
-0.025× base input, about a 97.5% discount, and on Opus 5.5 and
-Sonnet 5.5 at 0.05×, about 95% (pricing footnote, read 2026-10-13). On
+Exception: cache hits and refreshes on Fable 5.2, Mythos 5.2, Fable 5.1
+and Mythos 5.1 bill at 0.025× base input, about a 97.5% discount, and on
+Opus 5.5 and Sonnet 5.5 at 0.05×, about 95% (pricing footnote, read
+2026-11-11). On
 those models a broken prefix costs 50× the read (25× on Opus 5.5 and
 Sonnet 5.5), not 12.5×. Opus 5.5 has been the default Opus since
 2026-09-22. Byte-stability now matters twice as much on the planner seat
@@ -92,9 +93,9 @@ prefix and pays its own write.
 
 | Trigger | Why |
 | --- | --- |
-| Switching `/model` mid-session, or `/effort` on most models | Each model has its own cache. On most models so does each effort level. Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.1 on an API key or a subscription keep the cache across an effort change (re-read 2026-10-13). Claude Code applies the new level there without asking (on Fable 5.1 since v2.1.260). Not on Bedrock, Google Cloud's Agent Platform, a Claude apps gateway, with `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS`, or for an org with a HIPAA configuration (read 2026-09-29). Elsewhere Claude Code asks you to confirm an effort switch only while the cache is warm. `/model` asks only while the cache is warm and the new model isn't the one that produced the last response. |
+| Switching `/model` mid-session, or `/effort` on most models | Each model has its own cache. On most models so does each effort level. Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.1 and later on an API key or a subscription keep the cache across an effort change (re-read 2026-11-11). Claude Code applies the new level there without asking (on Fable 5.1 since v2.1.260). Not on Bedrock, Google Cloud's Agent Platform, a Claude apps gateway, with `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS`, or for an org with a HIPAA configuration (read 2026-09-29). Elsewhere Claude Code asks you to confirm an effort switch only while the cache is warm. `/model` asks only while the cache is warm and the new model isn't the one that produced the last response. |
 | A skill or command whose `model:` frontmatter differs from the session, an automatic safety fallback, or an `opusplan` plan-mode toggle | Each is a model switch. So the next request re-reads the whole history uncached. |
-| **First** fast-mode enable in a conversation | Fast mode adds a request header that is part of the cache key, so that one turn re-reads the whole history uncached — **at fast-mode rates**, which makes enabling it late in a long session the expensive case. Turning it off and on again later is free. `/clear` and `/compact` reset the once-per-conversation clock. The header is set once per turn. So a mid-turn enable moves the miss to the next turn's first request. Enabling it on an unsupported model also switches models, which starts a fresh cache. Running out of usage credits retries at standard speed and keeps the cache (read 2026-09-22). |
+| **First** fast-mode enable in a conversation | Fast mode adds a request header that is part of the cache key, so that one turn re-reads the whole history uncached — **at fast-mode rates**, which makes enabling it late in a long session the expensive case. A later toggle isn't free either: it re-reads uncached whatever the speed you switch to hasn't cached, and Claude Code's own speed changes, such as the fallback to standard speed after a rate limit, count as toggles (read 2026-11-11). `/clear` and `/compact` reset the once-per-conversation clock. The header is set once per turn. So a mid-turn enable moves the miss to the next turn's first request. Enabling it on an unsupported model also switches models, which starts a fresh cache. Running out of usage credits retries at standard speed and keeps the cache (read 2026-09-22). |
 | Falling into usage-credit overage (subscription) | Silently drops the main conversation from the 1-hour to the 5-minute TTL — a long orchestrator session near plan limits loses its TTL margin exactly when spend matters. |
 | Churning the tool/MCP set | Tool defs live in the prefix; adding or removing one invalidates tools+system+messages together. The one exception is toggling `/advisor`. Its tool definition sits after the cache breakpoint. So enabling or disabling it keeps the prefix. |
 | A deny that removes a whole tool, when tool search is off or unavailable. That's a bare name like `deny:["Bash"]`, `Bash(*)`, a tool-name glob like `"*"`, or an MCP-only glob like `"mcp__*"` | Strips the tool definition, which busts the cache. Removing the rule later does it again. With tool search on (the default on supported models) the prefix survives. A *scoped* rule like `Bash(rm *)` never touches it. |
@@ -178,7 +179,7 @@ change any of them), that means it never touches the main thread's cache.
 That's a different action from the general rule it sits next to: **switching
 the MAIN session's own `/model` mid-run busts that session's whole prompt
 cache** (§1, above). So does `/effort` on most models. The exception is an
-Opus 5.5, Sonnet 5.5, Haiku 5.5 or Fable 5.1 orchestrator on an API key or a subscription, where an
+Opus 5.5, Sonnet 5.5, Haiku 5.5 or Fable (5.1 and later) orchestrator on an API key or a subscription, where an
 effort change keeps the cache. There you can raise effort for one hard step
 without a cold rebuild. Drop the orchestrator itself to Sonnet
 mid-run instead of exporting the env var, and you pay full retail to rebuild
@@ -246,22 +247,26 @@ matter specifically to a fan-out run:
   breakdown, which no ledger row backs. For a run that's genuinely large
   rather than just accumulated, the **1M context window** is
   the alternative to fighting compaction: no pricing premium above 200K (a
-  900K-token request bills at the same per-token rate as a 9K-token one).
-  On the Anthropic API, Sonnet 5.5, Sonnet 5 and every Opus from 4.7 on,
+  900K-token request bills at the same per-token rate as a 9K-token one),
+  except Haiku 5.5, whose prompts over 100K tokens (cache reads and
+  writes counted) bill 5× on every rate (pricing page, read 2026-11-02).
+  On the Anthropic API, Sonnet 5.5, Sonnet 5, Haiku 5.5 and every Opus from 4.7 on,
   Opus 5.5 included, run 1M on every plan, Pro included. Every native-1M model
   there, the Fable models too, auto-compacts near 967K unless you set an
   auto-compact window. That includes the Opus 5.5 orchestrator whose thread
   this bullet is sizing. `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` drops them to
-  200K. On Bedrock, Google Cloud and Foundry, Opus 4.8 and later
-  compact at 200K unless pinned with `[1m]` (model-config, read
-  2026-09-22). The real cost of going long isn't dollars, it's
+  200K. The same 1M default holds on Bedrock, Google Cloud's Agent
+  Platform, Foundry and gateway sessions (model-config, read
+  2026-11-02). The real cost of going long isn't dollars, it's
   **context rot** — accuracy and recall decay as the window fills — so 1M
   buys room, not a reason to stop compacting with judgment.
 - **Idle compaction (Claude Code 2.1.290+).** On a long thread left idle,
   Claude Code can compact it shortly before its prompt cache expires. Set
   `idleCompaction: false` to turn that off (code.claude.com prompt-caching,
   read 2026-10-20). Measure before a benchmark arm keeps it on, since the
-  compaction itself rewrites the prefix.
+  compaction itself rewrites the prefix. From 2.1.314 it also runs in VS
+  Code and Desktop, and on Bedrock, Vertex, Foundry and gateways once the
+  one-hour cache is on.
 - **Cross-session persistence.** `run-state.md` (flow.md step 3) and
   `contracts.md` (step 1) — both shapes defined in `artifacts.md`, same
   directory — already carry a capped-then-resumed run's state; the risk is a
@@ -299,7 +304,8 @@ cancelled on 2026-08-10 and $2/$10 is now the standard rate, which is
 exactly why you re-check rather than extrapolate.
 The multipliers in this file mostly don't change, the dollars they multiply
 do. Fable 5.1 and Mythos 5.1 already broke that rule with a 0.025× read,
-and Opus 5.5 with a 0.05× one.
+and Opus 5.5 with a 0.05× one. Fable 5.2 and Mythos 5.2 keep the 0.025×
+read on a lower base, 8 / 40 from 2026-11-09, so a read costs 0.20.
 Root **the development repo's claim ledger** holds the source check for the
 **priced and capped** claims here — the cache multipliers, the base rates,
 the compaction and skill-listing caps — so re-verify those against it
@@ -340,11 +346,11 @@ pruning protects instructions by its own design — same verdict.)
   staggering loses).
 - **Byte-stability:** never put dynamic bytes (timestamps, counters) early
   in a reused prefix — one changed byte turns downstream 0.1× reads into
-  12.5×-relative writes (50× on Fable 5.1 and Mythos 5.1, 25× on Opus 5.5).
+  12.5×-relative writes (50× on the Fable and Mythos 5.1 and 5.2 rows, 25× on Opus 5.5).
 - **Through an LLM gateway, a custom `ANTHROPIC_BASE_URL`, or a cloud
   base-URL override such as `ANTHROPIC_BEDROCK_BASE_URL`, what stays cached
   depends on how the gateway handles `cache_control`** (prompt-caching docs,
-  read 2026-09-22 — this box's zai shim is exactly such a gateway).
+  read 2026-09-22).
   Forwards the marker unchanged: caches like the provider's own endpoint.
   Rejects the marked request with a 400 naming `cache_control`: Claude Code
   re-sends with the marker moved onto the last conversation message, so the
@@ -386,8 +392,8 @@ pruning protects instructions by its own design — same verdict.)
   1-hour entries come before the 5-minute ones.
 - **API-axis prefix edits that keep the cache** (read 2026-09-29).
   Appending a `role: "system"` message mid-conversation keeps the system
-  and message caches on Fable 5.1, Mythos 5.1, Fable 5, Mythos 5, Opus 5.5,
-  Sonnet 5.5, Opus 4.8 and Opus 5 (Claude API, Bedrock and Google Cloud).
+  and message caches on Fable 5.2, Mythos 5.2, Fable 5.1, Mythos 5.1, Fable 5, Mythos 5, Opus 5.5,
+  Sonnet 5.5, Haiku 5.5, Opus 4.8 and Opus 5 (Claude API, Bedrock and Google Cloud).
   Sonnet 5 isn't on that list. A harness seated on Sonnet 5 still pays a
   full miss for a system edit. Adding or removing tools mid-conversation needs the
   `mid-conversation-tool-changes-2026-07-01` beta header. Defining a tool
@@ -400,11 +406,13 @@ pruning protects instructions by its own design — same verdict.)
   turns' thinking can stay valid through it on preserved-thinking models,
   Opus 5.5 included.
 - **One API-axis prefix edit is an error, not a miss.** For accounts
-  created on or after 2026-08-31, replaying a Fable 5.1, Opus 5.5 or
-  Sonnet 5.5 thinking block after the system prompt, tools or an earlier message
-  changed returns a 400 by default, on the Claude API and the cloud
-  platforms. The fix is an append-only conversation, or `drop_block` under
-  the `thinking-binding-controls-2026-08-01` beta. Claude Code is already
+  created on or after 2026-08-31, replaying a Fable 5.1, Opus 5.5,
+  Sonnet 5.5 or Haiku 5.5 thinking block after the system prompt, tools or an earlier message
+  changed returns a 400 by default (Fable 5.2, Mythos 5.2 and Mythos 5.1 return it
+  for every account, whatever its age, read 2026-11-11), on the Claude API and the cloud
+  platforms. The fix is an append-only conversation. `drop_block` under
+  the `thinking-binding-controls-2026-08-01` beta is a stopgap, since
+  dropping blocks can raise output tokens. Claude Code is already
   append-only. So this bites only a scripted harness that edits its prefix
   mid-run.
 - **Two API-axis facts for a benchmark harness.** Cache diagnostics
@@ -419,10 +427,12 @@ pruning protects instructions by its own design — same verdict.)
 - **OpenAI seats cache on the same write shape, with a longer life**
   (OpenAI prompt-caching guide, read 2026-09-29). From GPT-5.6 on, GPT-6
   included, a cache write costs 1.25× uncached input and a read 0.1×
-  (0.05× on GPT-6.1 Sol).
+  (0.05× on GPT-6.1 Sol and GPT-6.1 Terra).
   Earlier OpenAI models carry no write charge. A cached prefix stays
   eligible at least 30 minutes after its latest write or reuse. Thirty
-  minutes is both the only value and the default. The floor is 1,024
+  minutes is the default. The Responses API also offers a 12-hour
+  minimum (`prompt_cache_options.ttl: "12h"`) at a 2.5× write, with reads
+  at the same rate (OpenAI prompt-caching guide, read 2026-11-02). The floor is 1,024
   visible input tokens. A request can make up to four cache writes. An
   implicit breakpoint takes one of the four. GitHub's own price table
   charges the cache write on Anthropic models and on GPT-5.6 and later
@@ -668,7 +678,8 @@ Bedrock integration (Opus 4.6 and earlier) a top-level `cache_control`
 returns a 400 as well. Use explicit breakpoints there.
 
 **Extended thinking splits by model.** Non-tool results with extended thinking
-preserve thinking blocks on Opus 4.5+ and Sonnet 4.6+; earlier models strip
+preserve thinking blocks on Opus 4.5+, Sonnet 4.6+, Haiku 5.5 and the
+Fable and Mythos models. Earlier models, Haiku 4.5 included, strip
 them, which invalidates the cache.
 
 **Budget in tokens, not characters, across model generations.** Claude 4.7 and
@@ -722,7 +733,7 @@ own level and everything after it:
 - **Effort and thinking** always invalidate the messages cache, and are
   model-specific for tools and system. Two exceptions. An explicit effort
   equal to the model default is a no-op. A per-message effort change in a
-  `role: "system"` message keeps the prefix. That works on Fable 5.1,
+  `role: "system"` message keeps the prefix. That works on Fable 5.2, Mythos 5.2, Fable 5.1,
   Mythos 5.1, Opus 5.5, Sonnet 5.5, Opus 5 and Haiku 5.5, behind the
   `mid-conversation-output-config-2026-07-01` beta header, on the Claude
   API and Google Cloud (read 2026-10-13). Amazon Bedrock lists only Fable
@@ -737,8 +748,18 @@ own level and everything after it:
 - **Dropped thinking blocks** invalidate the messages cache from that
   block onward. The API drops a Fable 5.1 or Mythos 5.1 thinking block
   that isn't preserved on a request, for example one replayed to an
-  earlier model. So a Fable 5.1 planner that falls back to Opus 5 or 4.8
-  re-reads from the first dropped block uncached.
+  earlier model. So a Fable planner that falls back to Opus 5 or 4.8
+  re-reads from the first dropped block uncached. Fable 5.2 and Mythos
+  5.2 are stricter one way and looser the other (release notes,
+  2026-11-09). No model outside that pair reads their thinking blocks,
+  Opus 5.5 and Fable 5.1 included, so any move off Fable 5.2 drops them.
+  Coming the other way, the pair reads other models' blocks on the
+  Claude API and Google Cloud, so a session that moves up to Fable 5.2
+  keeps its reasoning. Lower down, a move from Opus 5.5 to Sonnet 5.5 or
+  Haiku 5.5 drops the blocks, and so does Fable 5.1 to Opus 5.5
+  (preserved-thinking matrix, read 2026-11-11). Blocks from Sonnet 5.5,
+  Haiku 5.5, Fable 5.2 and Mythos 5.2 also work only in the account that
+  produced them, or one linked to it.
 
 The practical advice in §1 survives unchanged. The mental model behind it
 was cruder than the mechanism.
@@ -749,7 +770,7 @@ cache on an older, cheaper one:
 
 | Floor | Models |
 | --- | --- |
-| 512 | Fable 5.1, Mythos 5.1, Opus 5.5, Opus 5, Sonnet 5.5, Haiku 5.5, Fable 5, Mythos 5 |
+| 512 | Fable 5.2, Mythos 5.2, Fable 5.1, Mythos 5.1, Opus 5.5, Opus 5, Sonnet 5.5, Haiku 5.5, Fable 5, Mythos 5 |
 | 1,024 | Opus 4.8, Sonnet 5, Sonnet 4.6, Sonnet 4.5, Opus 4.1, Opus 4, Sonnet 4 |
 | 2,048 | Opus 4.7, Mythos Preview, Haiku 3.5 (retired, except on Bedrock and Google Cloud) |
 | 4,096 | Opus 4.6, Opus 4.5, **Haiku 4.5** |
@@ -764,9 +785,8 @@ Anthropic publishes an enterprise-deployment baseline: **~$13 per developer
 per active day**, **$150–250 per developer per month**, and under $30 per
 active day for 90% of users. This repo's T-records have never had an
 outside number to sit against. They do now. The floor is published too.
-Background usage, meaning conversation summarization for `claude --resume`
-and status checks like `/usage`, runs under $0.04 per session (costs docs,
-read 2026-09-22).
+Session recap and idle compaction can use tokens while you're idle (costs
+docs, read 2026-11-02).
 
 ## What the community actually converged on
 
@@ -790,7 +810,7 @@ copying blindly. Its dispatch unit is **far smaller** than a smartplan leaf,
 and it pairs every dispatch with TDD, which supplies the tier-1 executable
 oracle this repo's verify floor asks for. `wshobson/agents` has gone
 multi-harness — Claude Code, Codex, Cursor, OpenCode, Copilot and Gemini —
-which is the same four-harness pressure that produced `zcode.md` and
+which is the same multi-harness pressure that produced `copilot.md` and
 `m365-copilot.md` here.
 
 ## Anthropic's own guidance pushes toward inline, twice

@@ -64,7 +64,7 @@ strong model here, once, so the cheap tier can't wander.
    and the touched files small enough that brief + files + smartexec fit its
    window with room to work. Too big to fit = too big a leaf. Split it. The
    ~1,500 figure is eyeballed and runs *optimistic* on current Anthropic models
-   — Opus 4.7+/Sonnet 5+/Fable 5/Fable 5.1 use a newer tokenizer that yields ~30% more
+   — Opus 4.7+/Sonnet 5+/Fable 5+ use a newer tokenizer that yields ~30% more
    tokens for the same text — so treat it as a ceiling, not a target, and where
    the fit is tight run a `count_tokens` preflight instead of trusting the eyeball.
 6. **Name the walls.** NON-GOALS is where scope creep dies. List the adjacent
@@ -92,10 +92,11 @@ strong model here, once, so the cheap tier can't wander.
    catalog (same directory, § Pitfall catalog — VERIFY FIRST source), gated
    on that profile — the one profile-relevant pitfall most likely to bite
    this leaf, not a general scan of all six categories. Omit the profile and
-   the checker defaults to `vanilla` **silently** (`cpp-gamedev-check.md`
-   § Engine Profile gate), so every `[U]` Unreal and `[C]` custom-engine
-   rule goes unapplied on code that needed them. A wrong-by-omission profile
-   fails open, which is why the line is worth its three words.
+   the checker has to detect it from project files (`cpp-gamedev-check.md`
+   § Engine Profile gate). A `custom` engine has none to detect, so every
+   `[C]` rule, and every `[U]` rule on Unreal code outside its project tree,
+   goes unapplied. A wrong-by-omission profile fails open, which is why the
+   line is worth its three words.
 
 9b. **Never add post-hoc self-verification language to a brief.** VERIFY
    FIRST above is a *pre-flight* check of one drift-prone fact, and that
@@ -170,9 +171,10 @@ MODE: <optional — omit to inherit the run's mode; to override this leaf,
 one of max-quality|high-quality|balanced|budget|max-savings, per modes.md>
 
 ENGINE PROFILE: <C++ gamedev leaves only — one of vanilla|custom|unreal,
-per cpp-gamedev-check.md § Engine Profile gate. Omit on non-C++ leaves.
-Omitting it on a C++ leaf is not neutral: the checker assumes vanilla
-without asking and skips every [U] and [C] rule.>
+resolved per cpp-review-standards.md § Resolving the Engine (stated, then
+detected from project files). Omit on non-C++ leaves.
+Omitting it on a C++ leaf is not neutral: the checker falls back to
+detection, then vanilla, and a custom engine's [C] rules never run.>
 
 ## TASK
 <One sentence. What must be true when done.>

@@ -2,13 +2,13 @@
 
 The house-fallback voice profile for the [`smartvoice`](../../SKILL.md)
 skill. It loads when no `<username>.md` profile exists for the current user
-and `{{VOICE_PROFILE}}` is unset. Unlike a personal profile, this one
-carries no individual's register: it is a **generic plain-technical voice**
-built from published research on what makes text read as AI-written, so a
-document passes as competent human technical writing without imitating
-anyone. The skill body's anti-AI-slop layer strips the tells; this profile
-adds the positive register — what the prose should *do*, not just avoid.
-Sources are listed at the bottom.
+and `{{VOICE_PROFILE}}` is unset. It carries no individual's register: it
+is a **generic plain-technical voice** built from published research on
+what makes text read as AI-written, so a document passes as competent
+human technical writing without imitating anyone. The skill body's
+anti-AI-slop layer strips the tells. This profile adds the positive
+register — what the prose should *do*, not just avoid. Sources are at the
+bottom.
 
 ## Contents
 
@@ -23,12 +23,12 @@ Sources are listed at the bottom.
 ## The pillars (in priority order)
 
 1. **Vary the rhythm.** Uniform sentence length is what detectors score as
-   low "burstiness". The support for it is detector-oriented style
-   guidance, not a per-model corpus measurement. Em-dash rate is the
-   best-evidenced single tell. Check [`ai-tells.md`](../ai-tells.md)
-   § What's measured, and what's folklore for how well each tell in this
-   skill is actually supported. Rhythm still leads this list, because
-   varied prose is better prose whoever wrote it. Mix short sentences
+   low "burstiness". The support is detector-oriented style guidance, not
+   a per-model corpus measurement. Em-dash rate is the best-evidenced
+   single tell. See [`ai-tells.md`](../ai-tells.md)
+   § What's measured, and what's folklore for how well each tell is
+   supported. Rhythm still leads, because varied prose is better prose
+   whoever wrote it. Mix short sentences
    (3–8 words) with long ones (25+) in the same paragraph, and never let
    three sentences in a row share the same length and shape. Same at
    paragraph scale: no run of same-sized blocks — a one-sentence

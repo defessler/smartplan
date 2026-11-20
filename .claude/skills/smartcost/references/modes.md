@@ -57,7 +57,7 @@ invocation when a session races a cap, and say so at the gate.
 | Escalation | One strike escalates | fail-twice (canonical) | fail-twice | fail-twice | fail-twice |
 | Effort | high everywhere, xhigh/max only on a measured gain | high on plan + verify | Harness defaults; low on Cheap leaves | low on Cheap + mechanical Mid | low everywhere but the plan turn |
 | Output register | Full prose allowed (templates still apply) | Terse templates (`check.md` § Verdict budget) | Terse templates + telegraphic agent-consumed prose (caveman *lite*) | Caveman *full* on all agent-consumed prose | Caveman *ultra* — fragments |
-| Fan-out | ≤3 leaves/wave, extra Integrate attention | 3–5 | 3–5 (flow default) | Size to survive caps; wider cheap waves | Width stops paying past ≥5 (T27); batch/sample the verify |
+| Fan-out | ≤3 leaves/wave, extra Integrate attention | 3–5 | 3–5 (flow default) | Size to survive caps; wider cheap waves | No wall-clock fan-out: Copilot never trades tokens for time (only scale, rework or a verify gate fans out); width stops paying past ≥5 (T27); batch/sample the verify |
 | Inline output ceiling | No ceiling (templates apply) | One-paragraph close | One-paragraph close | Routing line + diffs only; echo-free edits (never reprint file content); ≤3-line close; no offers/retro | Same as budget, fragments allowed |
 
 **On Claude Code the Mid implementer pins Haiku at `effort: low`**
@@ -151,8 +151,8 @@ micro-leaves where it can't pay.
   downgrade warning. Say so at the gate rather than presenting the mode
   as landed. **Route the
   verify cross-family on price either way**: `check.md` § Tiering sends
-  every Mid leaf to a Strong verifier, and the pinned Gemini 3.8 Flash
-  (0.75/3.75, `check.md` § Family decorrelation) is the price-sensitive
+  every Mid leaf to a Strong verifier, and the pinned Gemini 4 Hydrogen
+  (1.50/7.50, `check.md` § Family decorrelation) is the price-sensitive
   pick, never a silent Sonnet-judging-Sonnet self-check. Panel
   concurrency rides the plan's subagent cap. It may partially serialize
   on Pro.
@@ -220,5 +220,7 @@ human's, at session start):
    turn).
 4. **Effort/output:** `--effort low` on mechanical turns; terse output
    (≈5× input).
+5. **No wall-clock buys:** independent units alone stay inline on
+   Copilot, whatever the mode. Speed is never worth extra credits.
 
 Full human-facing guide: `docs/copilot-on-a-budget.md`.

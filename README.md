@@ -1,6 +1,6 @@
 # smartplan
 
-**v4.151.0** · MIT · Model-tiering skills for AI coding agents.
+**v4.176.0** · MIT · Model-tiering skills for AI coding agents.
 
 Plan with the strong model. Implement with the cheaper model. Escalate on
 demonstrated failure, never on a hunch.
@@ -57,19 +57,24 @@ copy. A marketplace install and a local checkout don't merge. Pick one.
 
 ## What's in the box
 
-Two skills carry the loop. `smartplan` is the entry point and the routing
-policy, and it loads its own references for routing, brief-writing and
-verification. `smartexec` is the executor payload that rides along with a
-cheap model.
+`smartplan` is the entry point and the router. Each of its features is a
+skill of its own, so you can switch any one off in your harness's skill list:
+`smartflow` (fan-out and the human gate), `smartroute` (model tiers),
+`smartcost` (the quality and cost dial), `smartbrief` (briefs for cheap
+leaves), `smartexec` (the cheap executor's protocol), `smartcheck`
+(independent verify), `smartcheck-cpp` (its C++ gamedev layer) and
+`smartcache` (cache-aware ordering on Claude Code). smartplan loads a part
+only when it's switched on, and says what it skipped when one isn't.
 
-Four companions are optional and independent. `smartreview` reviews a
+Five companions are optional and independent. `smartreview` reviews a
 changelist against a swappable per-project standards doc and ranks what it
 finds: game-breaking bugs first, then best practices, then conventions. It
 ships defaulting to C++ gamedev with Unreal, custom-engine and vanilla
 profiles. `smartwiki` turns
 one change into a stakeholder-facing page. `smartvoice` is a house-voice
 pass that resolves a profile per user. `smartdiagram` builds curated
-interactive architecture diagrams.
+interactive architecture diagrams. `smartdiff` renders a session's changes
+as one HTML review page, with a semantic diff for Unreal Blueprints.
 
 ## What it actually does
 
@@ -101,7 +106,7 @@ Everything here is runtime. The development repo (benchmarks, research notes,
 the site sources, the gates) is separate.
 
 ```
-.claude/skills/          the six skills, read by BOTH harnesses
+.claude/skills/          the fourteen skills, read by BOTH harnesses
 .claude/agents/          four tool-locked Claude Code agent seats
 .claude-plugin/          Claude Code marketplace manifest
 .github/plugin/          Copilot plugin + marketplace manifests

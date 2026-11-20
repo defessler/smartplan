@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """seat-map.py - generate the machine-readable seat map from model-classes.md.
 
-The registry (`.claude/skills/smartplan/references/model-classes.md`) is the
+The registry (`.claude/skills/smartroute/references/model-classes.md`) is the
 single hand-maintained source for model classes and prices. This script
 derives a lean JSON map from it (the cost audit's deferred ~2KB map) and
 provides the deterministic price comparison the cost ceiling needs
@@ -34,7 +34,7 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-REGISTRY = REPO_ROOT / ".claude" / "skills" / "smartplan" / "references" / "model-classes.md"
+REGISTRY = REPO_ROOT / ".claude" / "skills" / "smartroute" / "references" / "model-classes.md"
 DEFAULT_OUT = REPO_ROOT / "dist" / "seat-map.json"
 
 # Harness dispatch strings -> registry display names. Aliases are harness
@@ -68,8 +68,13 @@ ALIASES = {
     "claude-haiku-5-5": "Haiku 5.5",
     "claude-haiku-4.5": "Haiku 4.5",
     "claude-haiku-4-5": "Haiku 4.5",
-    "fable": "Fable 5.1",
-    "best": "Fable 5.1",
+    # From Claude Code 2.1.321 (2026-11-09) `fable` resolves to Fable 5.2
+    # and `best` to whatever `opus` is. Fable 5.1 needs its full id.
+    "fable": "Fable 5.2",
+    "best": "Opus 5.5",
+    "fable-5.2": "Fable 5.2",
+    "claude-fable-5.2": "Fable 5.2",
+    "claude-fable-5-2": "Fable 5.2",
     "fable-5.1": "Fable 5.1",
     "claude-fable-5.1": "Fable 5.1",
     "claude-fable-5-1": "Fable 5.1",
@@ -87,6 +92,8 @@ ALIASES = {
     "gpt-5.4": "GPT-5.4",
     "gpt-5.4-mini": "GPT-5.4 mini",
     "gpt-5-mini": "GPT-5 mini",
+    "gemini-4-hydrogen": "Gemini 4 Hydrogen",
+    "hydrogen": "Gemini 4 Hydrogen",
     "gemini-3.8-flash": "Gemini 3.8 Flash",
     "gemini-3.6-flash": "Gemini 3.6 Flash",
     "gemini-3.1-pro": "Gemini 3.1 Pro",
@@ -94,9 +101,6 @@ ALIASES = {
     "kimi-k2.7-code": "Kimi K2.7 Code",
     "grok-4.5": "Grok 4.5",
     "grok-4.6": "Grok 4.6",
-    "glm-5.3": "GLM-5.3",
-    "glm-5.3-flash": "GLM-5.3-Flash",
-    "glm-5.2": "GLM-5.2",
     "gpt-5.5": "GPT-5.5",
     "gpt-6-astra": "GPT-6 Astra",
     "astra": "GPT-6 Astra",

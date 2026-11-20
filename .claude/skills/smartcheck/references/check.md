@@ -268,7 +268,7 @@ Sweep: least-confident <…> · missing <…> · 3-month <…> · assumed <…>
     lands** — T30 (2026-07-25) saw Opus 4.8 *and* 5 serve un-gated on a
     previously-refusing account, so check rather than assume the Pro+/Max
     gate. Where it is gated the Strong verifier is the
-    cross-family peer (Gemini 3.8 Flash / GPT-6.1 Sol, per Family
+    cross-family peer (Gemini 4 Hydrogen / GPT-6.1 Sol, per Family
     decorrelation below), *never* a silent fall-back to
     Sonnet-judging-Sonnet. Name the actual verifier at the gate. With
     neither on offer, or the ask declined, the strongest fresh model
@@ -287,16 +287,16 @@ Sweep: least-confident <…> · missing <…> · 3-month <…> · assumed <…>
 - **Family decorrelation:** same-family executor+verifier share blind
   spots — prefer a cross-family verifier when the harness offers one, at
   minimum a different instance. Current picks (registry is the source of
-  truth, re-pinned 2026-09-16): on Copilot, Cheap leaves → **Gemini 3.8
-  Flash** (or Sonnet 5.5), never mini/nano tiers. Plain Pro's
-  cross-family pool is Gemini 3.8 Flash and Grok 4.7. At max-savings a fresh
+  truth, re-pinned 2026-11-17): on Copilot, Cheap leaves → **Gemini 4
+  Hydrogen** (or Sonnet 5.5), never mini/nano tiers. Plain Pro's
+  cross-family pool is Gemini 4 Hydrogen and Grok 4.7. At max-savings a fresh
   Luna runs Cheap leaves' scripted acceptance instead (`modes.md`). It
   measures Mechanical, so judgment returns UNKNOWN. Mid and Strong leaves (Sonnet, Opus, or GPT-6.1 Sol) →
-  **Gemini 3.8 Flash** (0.75/3.75, Implementer-class, ungated on Copilot
-  Pro. It caught 13 of 16 on T42, level with Terra at a seventh of the
-  cost, so C++ UB leaves take a Strong verifier) or, on a non-GPT
+  **Gemini 4 Hydrogen** (1.50/7.50, on Copilot Pro. Unmeasured: its
+  predecessor 3.8 Flash caught 13 of 16 on T42, level with Terra, so
+  C++ UB leaves take a Strong verifier) or, on a non-GPT
   executor, **GPT-6.1 Sol** when a Strong judge earns its higher price. GitHub
-  names Sol the successor for Terra's 2026-11-16 retirement. It's
+  named Sol Terra's successor at its 2026-11-16 retirement. It's
   unmeasured on T42 and T34 and Pro+ only. Plain Pro has no Strong
   cross-family peer. Don't reach for the pricier judge by habit.
   Copilot's built-in rubber-duck critic (default on from CLI 1.0.58,

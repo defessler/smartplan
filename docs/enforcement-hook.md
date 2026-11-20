@@ -306,7 +306,7 @@ too.
   That friction is the point, not a bug to route around.
 - Written for §A (Claude Code). Copilot CLI loads the hook as well (see the
   last section). The other harnesses still enforce tiering through their
-  own config (§B in `flow.md`, §C `zcode.md`, §D `m365-copilot.md`), not
+  own config (§B in `flow.md`, `m365-copilot.md`), not
   through this hook.
 
 ## Auto-trigger recipe (default the routing policy without naming the skill)

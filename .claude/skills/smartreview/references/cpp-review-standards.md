@@ -29,6 +29,7 @@ local-variable case) live in the driver's profile and ship unfilled.
 
 - Project Profile
 - Severity map
+- Unreal profile procedure
 - Per-file checklist
 - Provenance & Epic-standard validation
 - The three knobs where Epic and house style collide
@@ -46,7 +47,7 @@ resolves to your engine and your house style.
 
 | Token | Meaning | This project | Epic / stock answer |
 |-------|---------|--------------|---------------------|
-| **Engine** | `vanilla`, `custom`, or `unreal` — gates which tagged rows below are active | `vanilla` *(shipped default)* | Epic's answer is `unreal`. Set it explicitly for an Unreal project — `vanilla` is what the rest of the family assumes when nobody says otherwise (`cpp-gamedev-check.md`, `routing.md`, `docs/cpp-gamedev-contracts.md`) |
+| **Engine** | `vanilla`, `custom`, or `unreal` — gates which tagged rows below are active | resolved per § Resolving the Engine, `vanilla` when nothing says otherwise *(shipped default)* | Epic's answer is `unreal`. An Unreal project is detected from its project files. `vanilla` is what the rest of the family assumes when nobody says otherwise (`cpp-gamedev-check.md`, `routing.md`, `docs/cpp-gamedev-contracts.md`) |
 | `{{COMPANY}}` | Copyright holder text on line 1 | _fill in_ | `Epic Games, Inc. All Rights Reserved.` |
 | `{{PREFIX}}` | Project type-name prefix inserted after the Unreal letter (`U`/`A`/`F`/`E`) — `unreal` only | _fill in, or blank_ | none — stock Unreal prefixes |
 | `{{MODULE}}` | Module root(s) that root include paths (e.g. `Game`, `GameEditor`) — `unreal` only | _fill in_ | — |
@@ -61,6 +62,26 @@ rules fired at code that isn't Unreal. Every other token (`{{COMPANY}}`,
 `{{PREFIX}}`, `{{MODULE}}`, `{{NAMESPACE}}`, `{{LOG}}`) is project
 identity, not house style, so it stays **N/A until filled in** rather than
 guessing.
+
+### Resolving the Engine
+
+Take the first that answers, and name it on the Standards line:
+
+1. **Stated.** The project's instructions (CLAUDE.md, AGENTS.md, a style
+   guide) or its overlay doc (`../SKILL.md` § Project Profile) set it.
+   `custom` is only ever stated.
+2. **Detected.** Run `python <smartreview dir>/scripts/ue_engine.py
+   <changed files>`. Exit 0 or 2 means `unreal`. Exit 1 means not. Exit
+   3 means the probe failed, so look for those files by hand. It looks
+   for project files, not code: a `.uproject`, a `.uplugin`, a
+   `*.Build.cs` or `*.Target.cs`, `Config/DefaultEngine.ini`, or a folder
+   holding `Plugins/` and a `Content/` with a real Unreal package in it.
+   It also reports the engine version (§ Unreal profile procedure).
+3. **Neither** → `vanilla`.
+
+A project file is configuration, so detecting from it isn't a guess.
+Inferring `unreal` from `UCLASS` or `GENERATED_BODY` in the diff still is.
+Don't. When the code and the resolved Engine disagree, note it.
 
 Three universal knobs — **Indentation**, **Max line length**,
 **Local-variable case** — live in the driver's profile
@@ -99,10 +120,10 @@ BREAKING one down the page.
 corruption, data loss, hang, deadlock, desync, or an ODR/link failure.
 
 Findings are **categorized**, not re-defined, using
-`smartplan/references/cpp-gamedev-check.md`'s six categories. That file is
+`smartcheck-cpp/references/cpp-gamedev-check.md`'s six categories. That file is
 the authority and the only place to edit them. It is **not always
-installed beside this one** — `install-project.ps1` ships the four
-companions without the core pair, and `chat-export.py` bundles this skill
+installed beside this one** — `install-project.ps1` ships the five
+companions without smartplan, and `chat-export.py` bundles this skill
 alone — so the six are glossed here well enough to hunt standalone. Read
 that file when it's present.
 
@@ -151,6 +172,50 @@ honest, and honesty is the band's only value.
    plus project setup the row can't see. That's what holds I2, A2, and J6
    at PRACTICE: J6's silent reset or dangling static needs a hot-reload
    cycle to surface it.
+
+## Unreal profile procedure
+
+Runs inside the driver's protocol whenever `Engine = unreal`, whoever runs
+the review. It adds steps. It replaces none.
+
+1. **Version.** Use the version `ue_engine.py` printed and its
+   `Standards line:`, which names the probe it came from. It reads the
+   `.uproject`'s `EngineAssociation` first. When that's empty or a build
+   id this machine doesn't know, it falls back to an engine tree above the
+   project, the `BuildId` in `Binaries/*/*.modules`, the newest
+   `Saved/Logs` line, the engine that saved the newest assets, a
+   `.uplugin`'s `EngineVersion`, and the one engine installed, in that
+   order. A version the project's
+   instructions state wins. A `Conflicts:` line goes under Ambiguous.
+2. **Gather what Unreal breaks in**, even when the diff doesn't name it:
+   the module's `*.Build.cs`, `Config/DefaultEngine.ini` (its
+   `[CoreRedirects]`), and the `.uproject` or `.uplugin`.
+3. **Check deprecations against the engine, not memory.** Before filing
+   an API as deprecated or renamed, grep the `Engine headers:` folder the
+   probe printed for the symbol and a `UE_DEPRECATED(` near it, and quote
+   the version and message. No headers for that version → the claim goes
+   under Ambiguous. The [U] rows were checked against Epic's UE 5.8
+   standard. On a newer engine, say so on the Standards line.
+4. **Blueprints are code.** A `.uasset` or `.umap` in the change set goes
+   through smartdiff (`diffview.py --blueprints <export folder>`, or
+   `bp_prepare.py` first when the brief allows running the editor).
+   Otherwise list each asset under Ambiguous as not reviewed. In the
+   semantic diff, look for a removed or renamed variable, function or event
+   other Blueprints or C++ call, a changed default on a replicated
+   variable, Tick switched on, and a hard reference to a heavy asset.
+5. **Sweep these classes by name** in the breaking hunt, from the [U] rows:
+   GC can't see a `UObject` member · a delegate, timer or async callback
+   outlives its object · `GetWorld()` or an owner read unchecked in a
+   constructor or the CDO · a `UObject` touched off the game thread ·
+   replication without authority, a property missing from
+   `GetLifetimeReplicatedProps`, a server RPC trusting client input · a
+   reflected rename or `UENUM` reorder with no `[CoreRedirects]` ·
+   editor-only code in a runtime module, a missing `Build.cs` dependency ·
+   a side effect inside `check()`, gone in Shipping · a synchronous load
+   or world scan on a gameplay path.
+6. **Report** adds two lines under `Files reviewed:`:
+   `Engine: UE <version> (<probe>)` and
+   `Blueprint assets: <n> reviewed, <n> not reviewed`.
 
 ## Per-file checklist
 
@@ -355,7 +420,8 @@ this doc travels to projects that aren't Unreal and aren't Epic's.
 
 Report through the driver's template (`../SKILL.md § Report`); the
 profile/selector slot on the `Standards:` line is this doc's **Engine**
-value. All rows — including section J's custom-engine detail — count toward
+value and where it came from (`Engine: unreal (detected) · UE 5.8.4
+(association)`, say). All rows — including section J's custom-engine detail — count toward
 the one `Checklist:` PASS / FAIL / N/A tally. That tally is a coverage
 count, not a findings list: each **FAIL** is *also* filed under the
 BREAKING, PRACTICE, or CONVENTION heading § Severity map assigns its row,
@@ -373,10 +439,14 @@ Opus-or-comparable when the diff was Sonnet- or Opus-authored, matching
 `cpp-gamedev-check.md`'s own verifier floor. **Reproduce before you file**:
 a BREAKING row names the input or path that triggers the failure. On top:
 
-- **Set the Engine.** Left alone it's `vanilla`, so every [U] and [C] row
-  is N/A — say so in the report rather than inferring `unreal` from
-  `UCLASS`/`GENERATED_BODY` in the diff. If another token above is unset,
-  its rows are N/A too — never invent a prefix, company, or engine choice.
+- **Resolve the Engine before the first row** (§ Resolving the Engine).
+  Under `vanilla` every [U] and [C] row is N/A. Say so in the report rather
+  than inferring `unreal` from `UCLASS`/`GENERATED_BODY` in the diff. If
+  another token above is unset, its rows are N/A too — never invent a
+  prefix, company, or engine choice. The [U] rows were last checked
+  against Epic's UE 5.8 coding standard. UE 5.9 is current at time of
+  writing, and Epic's pages couldn't be read from here on 2026-11-17, so a
+  5.9 re-check is open.
 - **Don't change [U] rules to taste.** They're engine- or build-enforced.
   Overriding them breaks compilation or the reflection system. Adapt [P]
   rows to house style instead.

@@ -53,7 +53,8 @@ Three regimes, and only these three:
 - **Beyond one context window.** Not a preference. The work cannot be held.
 - **Wall-clock-bound batches**, including ≥4 independent units with disjoint
   files. The 1.5–2.9× is just as real at 4 units — this trades tokens for
-  wall-clock **knowingly**. Say which one you bought.
+  wall-clock **knowingly**. Say which one you bought. Never on Copilot,
+  which meters credits per token.
 - **Demonstrated failure.** Inline flailed twice against one signature.
 
 ## The rework-prone regime, and why it stopped firing
@@ -75,7 +76,7 @@ templates) and security — because a cold model shares the writer's training
 and blind spots while a compiler doesn't. Ceremony collapses. The verify floor
 never does. **T42 (2026-09-23)** puts numbers on the verifier: on 16 seeded
 C++ defects Opus caught 16 twice, GPT-6 Sol 14 to 15, Gemini 3.8 Flash,
-GPT-5.6 Terra and GPT-6 Luna 13, both GLMs 11 to 12, Sonnet 9 to 10 and
+GPT-5.6 Terra and GPT-6 Luna 13, Sonnet 9 to 10 and
 Haiku 6 to 7. A C++ review wants the Strong seat. **T43**: Haiku's own
 tests encoded its misreading of semver. Sonnet tested against the real
 library and missed nothing. Test against a reference when one exists.

@@ -1,6 +1,6 @@
 # Terminology & Mechanics
 
-Part of the [`smartvoice`](../SKILL.md) skill's keyed voice profile layer — not the generic `defaultvoice.md`, which is self-contained and loads neither this file nor the templates. Capitalization, abbreviations, prose mechanics, and spelling conventions for the author's voice. The voice pillars live in the profile doc. The generic anti-AI-slop layer lives in [`../SKILL.md`](../SKILL.md). [`document-templates.md`](./document-templates.md) has the optional scaffolds.
+Part of the [`smartvoice`](../SKILL.md) skill's keyed voice profile layer — not the generic `defaultvoice.md`, which loads neither this file nor the templates. Capitalization, abbreviations, prose mechanics, and spelling conventions for the author's voice. Pillars live in the profile doc, the generic anti-AI-slop layer in [`../SKILL.md`](../SKILL.md), and optional scaffolds in [`document-templates.md`](./document-templates.md).
 
 ### Capitalization principle
 
@@ -30,7 +30,7 @@ When introducing a noun that isn't already established, default to **lowercase**
 
 ### Canonical spellings & normalizations
 
-Fix obvious typos and standardize new docs on the canonical column without treating existing pages as errors. This table is the normalization reference. The pillars in the resolved profile teach each habit. This is where you check, when editing an existing page, whether a variant is canonical, common in the wild, a real error, or just a soft preference. The "Status" column marks which is which.
+Fix obvious typos and standardize new docs on the canonical column without treating existing pages as errors. The pillars in the resolved profile teach each habit. When editing an existing page, check here whether a variant is canonical, common in the wild, a real error, or a soft preference. The "Status" column says which.
 
 | Item | Canonical (new docs) | Other form seen | Status |
 |---|---|---|---|

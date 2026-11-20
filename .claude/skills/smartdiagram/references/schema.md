@@ -1,7 +1,7 @@
 # wiring.json schema
 
-Purely semantic — no coordinates. Layout (column stacking, group boxes, edge routing) is
-computed at render time. Checked into the target repo (`Docs/wiring.json` or `docs/`).
+Purely semantic, no coordinates. Layout (column stacking, group boxes, edge routing) is computed at render time. Lives in the target
+repo (`Docs/wiring.json` or `docs/`).
 
 ```jsonc
 {
@@ -56,9 +56,7 @@ computed at render time. Checked into the target repo (`Docs/wiring.json` or `do
 ```
 
 Authoring rules (enforced socially, validated structurally by the renderer):
-- Every node title names something greppable in the repo — that is what makes drift checks
-  possible on later updates.
-- `desc` states the contract (paraphrase the code's own header comments), never restates
-  the title.
+- Every node title names something greppable in the repo, which makes drift checks work.
+- `desc` states the contract (paraphrase the code's header comments), never the title.
 - `broken`/`badge`/`tone:bad` require recorded evidence (test log, verified finding).
-- If you need more than ~20 nodes, split into per-subsystem diagrams instead.
+- More than ~20 nodes: split into per-subsystem diagrams.

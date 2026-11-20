@@ -5,11 +5,10 @@ description: Use when reviewing a changelist or fileset before accepting or merg
 
 # smartreview
 
-You review **one changelist or fileset** and report every finding in **three
-ranked categories**. Two layers: this file is the **driver** — the ranking,
-the protocol, and the report — and a swappable **standards doc** supplies
-the checklist, its tag legend, its breaking-defect classes, and its
-fill-once tokens.
+You review **one changelist or fileset** in **three ranked categories**.
+This file is the **driver** (ranking, protocol, report). A swappable
+**standards doc** supplies the checklist, tag legend, breaking-defect
+classes, and fill-once tokens.
 
 **Rank before you report.** A game-breaking bug buried under forty naming
 nits has not been surfaced.
@@ -27,27 +26,29 @@ reverse is worse: a real crash filed as a style nit ships.
 
 ## Project Profile — set once
 
-One token picks the standards doc; three knobs are universal enough to live
-here rather than in any one language's doc.
+One token picks the standards doc. Three knobs apply to every language.
 
 | Token | Meaning | Default |
 |-------|---------|---------|
-| `{{STANDARDS}}` | the per-project review-standards doc: its checklist, tag legend, severity map, breaking-defect classes, profile selector, and fill-once tokens | [`references/cpp-review-standards.md`](references/cpp-review-standards.md) (C++ gamedev, engine-profiled) |
+| `{{STANDARDS}}` | the per-project review-standards doc: checklist, tag legend, severity map, breaking-defect classes, profile selector, fill-once tokens | [`references/cpp-review-standards.md`](references/cpp-review-standards.md) (C++ gamedev, engine-profiled) |
 
 How it resolves:
 
-- **Set to a path** → load that doc; it defines both "conventions" and
-  "breaking" for this project.
-- **Unset** → ask which standards doc to use — confirm the shipped C++
-  default or take a path to the project's own. Never guess a language's
-  conventions from file extensions.
-- **A path that doesn't resolve** → say so and stop. A review against an
-  imagined standard is not a review.
+- **Set to a path** → load that doc. It defines "conventions" and
+  "breaking" here.
+- **Unset** → `REVIEW-STANDARDS.md` at the repo root if it exists, else
+  ask: the shipped C++ default or a path. Never guess conventions from
+  file extensions.
+- **A path that doesn't resolve** → say so and stop.
+- **An overlay** (an `Extends:` line) → load the base doc it names, then
+  its profile, added and changed rows, and steps. Product rules go there,
+  not in a fork or a separate seat:
+  [`references/project-overlay.md`](references/project-overlay.md).
 
 **Swapping the standards doc:** a Python or TypeScript project points
-`{{STANDARDS}}` at its own `references/<lang>-review-standards.md` declaring
-its own checklist, tokens, tag legend, and breaking classes — this driver
-file is unchanged.
+`{{STANDARDS}}` at its own `references/<lang>-review-standards.md` (own
+checklist, tokens, tag legend, breaking classes). This driver stays
+unchanged. Web UI ships one: `references/web-ui-review-standards.md`.
 
 | Knob | Meaning | This project | Epic C++ example |
 |------|---------|--------------|------------------|
@@ -55,13 +56,11 @@ file is unchanged.
 | **Max line length** | a number, or `none` | _fill in_ | `none` |
 | **Local-variable case** | `lowerCamelCase` or `PascalCase` | _fill in_ | `PascalCase` |
 
-**"This project" ships unfilled, on purpose** — it's a template slot, not a
-live value. This skill often installs globally, where a pre-set value
-imposes one project's house style on all the rest. Fill it once per
-project. Until you do, its rows are **N/A** per the hard rules below, never
-a value guessed from the code under review. The Epic column is an example
-to copy in (provenance: `references/cpp-review-standards.md § Provenance &
-Epic-standard validation`).
+**"This project" ships unfilled, on purpose.** A pre-set value would impose
+one project's style on every project this skill installs into globally.
+Fill it once per project. Until then its rows are **N/A**, never a value
+guessed from the code. The Epic column is an example to copy (provenance:
+`references/cpp-review-standards.md § Provenance & Epic-standard validation`).
 
 ## Protocol
 
@@ -75,22 +74,25 @@ Copy this checklist and check off items as you go:
 - [ ] 5. Report written, BREAKING first
 ```
 
-1. **Gather files.** Identify files in scope (from a changelist via your
-   VCS's describe/diff, or user-specified paths). Read each file in full.
-2. **Hunt breaking defects first**, before a single style row. Sweep every
+1. **Gather files.** Take the files in scope (a changelist via your VCS's
+   describe/diff, or user-specified paths). Read each in full.
+2. **Hunt breaking defects first**, before any style row. Sweep every
    breaking-defect class `{{STANDARDS}}` names. This pass is **not**
-   checklist-driven — a checklist holds the rules somebody already wrote,
-   and a bug is what nobody wrote one for. Read for what the code *does*:
-   who owns each allocation, what runs on which thread, what the failure
-   path does, what a malformed or stale input does. Sweeping a class and
-   finding nothing is a result — report it.
-3. **Walk the checklist** in `{{STANDARDS}}` per file, gating rows exactly
-   as that doc's tag legend and profile selector dictate. Mark each item
-   **PASS**, **FAIL**, or **N/A** — don't skip, mark **N/A** instead. File
-   each FAIL under the severity that doc's severity map assigns it.
+   checklist-driven: a bug is what nobody wrote a rule for. Read for what
+   the code *does*: who owns each allocation, what runs on which thread,
+   what the failure path does, what a malformed or stale input does. A swept
+   class with nothing found is a result. Report it.
+3. **Walk the checklist** in `{{STANDARDS}}` per file, gating rows as that
+   doc's tag legend and profile selector dictate. Mark each item **PASS**,
+   **FAIL**, or **N/A**, never skipped. File each FAIL under the severity
+   that doc's severity map assigns.
 4. **Report** using the template below.
 
-A clean checklist never stands in for the hunt, and a crash never excuses
+A standards doc can add steps (resolving its selector, files to gather,
+checks before filing, report lines). Run each where it says. The C++ doc
+detects an Unreal project this way.
+
+A clean checklist never replaces the hunt, and a crash never excuses
 skipping the checklist. Both run, every time.
 
 ## Report
@@ -114,68 +116,70 @@ Ambiguous / flagged: <rule # or category> — <why unsure> (asked, did not guess
 ```
 
 An empty category prints its heading and `none`. Silence reads as "not
-looked at," which is the one thing a review may never imply.
+looked at."
 
-With the shipped doc and the Engine unset, the `Standards:` line reads
-`cpp-review-standards.md · Engine: vanilla` (or `custom` / `unreal`).
+With the shipped doc, the `Standards:` line reads
+`cpp-review-standards.md · Engine: vanilla` (or `custom` / `unreal`)
+and where the Engine came from.
 
-**Where this sits.** This seat is the merge gate, over a whole fileset.
+To see findings on their lines, save the report and pass it to
+smartdiff's render as `--review <report>`.
+
+**Where this sits.** This seat is the merge gate over a whole fileset.
 smartcheck's `cpp-gamedev-check.md` is the verify seat inside a smartplan
-fan-out, over one leaf's diff. Same defect classes, different position —
-this driver **reuses** that taxonomy through the standards doc rather than
-re-stating it, so the two can't drift. Name the category on every BREAKING row
-so the two reports collate on `category · file:line`, and mark a row a leaf's
-smartcheck already filed as already-filed rather than raising it twice.
+fan-out, over one leaf's diff. The driver **reuses** that taxonomy through
+the standards doc so the two can't drift. Name the category on every
+BREAKING row so the reports collate on `category · file:line`. Mark a row a
+leaf's smartcheck already filed as already-filed.
+
+**Review away from the author.** A session reviewing code it just wrote
+shares its blind spots. Hand the review to the `smartplan-verifier` seat,
+which loads this skill read-only, so its fixes are always `proposed`.
 
 ## Output register (default: max-savings)
 
-Whenever this review's only reader is another model seat — dispatched as a
-smartplan fan-out leaf, or any invocation feeding another agent — the
-report's free-text fields (`<what's wrong>`, `<why unsure>`, not the counts,
-rule IDs, or category headings) follow `modes.md`'s caveman register.
-**Default here is max-savings** (caveman *ultra*): nothing is lost
-compressing a report no human will read. It replaces smartplan's
-per-harness *shipped default*, so any mode set above it still wins
-(`modes.md` § Setting it). File paths, rule IDs, and quoted code stay
-byte-verbatim regardless, as does **a BREAKING finding's failure
-description** — that sentence is the one a human reads first. Run
-interactively, the report stays full prose per `modes.md`'s human-facing
-floor.
+When the review's only reader is another model seat (a smartplan fan-out
+leaf, or any invocation feeding another agent), the report's free-text
+fields (`<what's wrong>`, `<why unsure>`, not the counts, rule IDs, or
+category headings) follow `modes.md`'s caveman register. **Default here is
+max-savings** (caveman *ultra*). It replaces smartplan's per-harness
+*shipped default*, so any mode set above it still wins (`modes.md` § Setting
+it). File paths, rule IDs, and quoted code stay byte-verbatim, as does **a
+BREAKING finding's failure description**, the sentence a human reads first.
+Run interactively, the report stays full prose per `modes.md`'s
+human-facing floor.
 
 ## Hard rules
 
-- **Breaking first, no exceptions.** Report BREAKING ahead of everything,
+- **Breaking first, no exceptions.** BREAKING goes ahead of everything,
   even when the convention pass returns two hundred rows.
-- **Exhaustive, not sampled.** Every class, every item, every file. A
-  skipped row is a silent FAIL waiting to ship.
-- **Resolve the Profile first.** `{{STANDARDS}}` before reading a line of
-  code. If it, a knob, or a standards-doc token is unset, the dependent rows
-  are **N/A** — never invent a value, a language, or a standard.
+- **Exhaustive, not sampled.** Every class, item, and file. A skipped row is
+  a silent FAIL waiting to ship.
+- **Resolve the Profile first.** `{{STANDARDS}}` before reading code. If it,
+  a knob, or a standards-doc token is unset, the dependent rows are **N/A**.
+  Never invent a value, a language, or a standard.
 - **Don't guess.** If a rule's applicability or a defect's reachability is
   ambiguous, flag it rather than marking PASS, FAIL, or BREAKING.
-- **Reproduce before you file.** A BREAKING row is a claim, not a verdict —
-  name the input or path that triggers the failure. A reviewer asked for
+- **Reproduce before you file.** A BREAKING row is a claim, not a verdict.
+  Name the input or path that triggers the failure. A reviewer asked for
   bugs finds some even in sound code (`check.md` § Review / audit output),
-  so an unreproducible suspicion goes under Ambiguous, never under BREAKING.
+  so an unreproducible suspicion goes under Ambiguous.
 - **Respect the standards doc's enforcement tags.** Rows it marks as
-  externally enforced (engine-, build-, or toolchain-mandated — the C++
-  doc's **[U]**) are not house style to adapt; change only rows it marks as
-  project choice.
-- **Gated-off rows are N/A, not deleted.** A row outside the active
-  profile/selector still appears in the tally, as N/A.
-- Tiering (see smartroute): the convention pass is mechanical and scriptable
-  per row — a Cheap tier runs it fine. **The breaking hunt is not.**
-  Ownership, threading, and lifetime judgment take at least a Mid tier, and
-  the floor tracks the executor: a Sonnet- or Opus-authored diff gets the
-  hunt at Opus-or-comparable strength. On a seat below that, it's an ask
-  first (smartplan's Seat ceiling). On a no, the seat runs the hunt and
-  the report names the gap. Run inline unless the fileset won't fit one
-  context.
+  externally enforced (engine-, build-, or toolchain-mandated, the C++
+  doc's **[U]**) aren't house style to adapt. Change only project-choice
+  rows.
+- **Gated-off rows are N/A, not deleted.** They still appear in the tally.
+- Tiering (see smartroute): the convention pass is mechanical per row, so a
+  Cheap tier runs it. **The breaking hunt is not.** Ownership, threading,
+  and lifetime judgment take at least a Mid tier, and the floor tracks the
+  executor: a Sonnet- or Opus-authored diff gets the hunt at
+  Opus-or-comparable strength. On a seat below that, ask first (smartplan's
+  Seat ceiling). On a no, the seat runs the hunt and the report names the
+  gap. Run inline unless the fileset won't fit one context.
 - **Verify before the merge (see smartcheck).** This seat sits at the merge
   gate, so the verify floor holds at any size: a risky merge takes an
-  independent check, and this seat can't be it. When it fixes findings
-  rather than reporting them, that check covers the fix — a BREAKING finding
-  fixed here is exactly the case the floor exists for.
+  independent check, and this seat can't be it. That check also covers any
+  fix this seat makes rather than reports.
 
 ## Completion exemplar
 

@@ -111,7 +111,7 @@ what's wrong · fix`. Engine-specific checks gate on the Engine Profile.
 
 ## Naming (frozen — leaves create/reference exactly these)
 
-- **`.claude/skills/smartplan/references/cpp-gamedev-check.md`** *(new, LC)* — the
+- **`.claude/skills/smartcheck-cpp/references/cpp-gamedev-check.md`** *(new, LC)* — the
   correctness rubric; `check.md` points at it for C++ gamedev leaves.
 - **`.claude/skills/smartstyle/references/custom-engine-conventions.md`** *(new, LB)* —
   the `[C]` engine-arch conventions for the `custom` profile.

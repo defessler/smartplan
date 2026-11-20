@@ -1,11 +1,12 @@
 # smartplan §B deep reference — Copilot CLI economics & standing levers
 
-> Facts verified 2026-07-06, last re-swept 2026-10-20. Re-check trigger
-> 2026-11-16: Copilot retires Claude Opus 4.8, Claude Opus 5 and GPT-5.6
-> Terra (changelog 2026-10-15). GitHub names Opus 5.5 for the Opus pair and
-> GPT-6.1 Sol or GPT-6 Luna for Terra. Opus 4.8 stays for individual
-> annual-plan subscribers. The 2026-10-19 batch of six retirements has
-> already landed. Its successors are noted in the sections below.
+> Facts verified 2026-07-06, last re-swept 2026-11-17. Re-check trigger
+> 2026-12-14: Copilot retires Fable 5, Haiku 4.5 (kept on individual
+> annual plans), Gemini 3.8 Flash, Gemini 4 Argon, Grok 4.6 and Kimi K3
+> (changelog 2026-11-13), then MAI-Code-1.1-Flash on 2026-12-18. The
+> 2026-11-16 retirements of Opus 4.8, Opus 5 and GPT-5.6 Terra have
+> landed. GPT-6.1 Terra (1 / 5, every paid plan) is the same-family step
+> on plain Pro, where 6.1 Sol isn't included.
 
 Load this only on Copilot CLI — for dispatch mechanics beyond flow.md §B's
 summary, budget decisions, fan-out sizing, or repo setup.
@@ -38,39 +39,41 @@ summary, budget decisions, fan-out sizing, or repo setup.
 Token-metered AI credits (1 credit = $0.01). Monthly allowances: Pro 1,500 /
 Pro+ 7,000 / Max 20,000 per user, of which 500 / 3,100 / 10,000 is a
 variable flex share that can move. All reset 00:00 UTC on the 1st.
-Business 1,900 and Enterprise 3,900 per
-user, pooled, since the promo ended 2026-09-01 (plans data, 2026-09-15).
-**Subagent tokens bill**, so tiering the fan-out is the bill, not politeness.
+Business 1,900 and Enterprise 3,900 per user, pooled, since the promo
+ended 2026-09-01 (plans data, 2026-09-15).
+**Subagent tokens bill**, so tiering the fan-out is the bill.
 
 Copilot bills Anthropic's list rates, so `model-classes.md`'s Anthropic rows
 are the Copilot rows too (models-and-pricing, re-checked 2026-08-12).
 Four SKUs list at $10/$50: "Claude Fable 5", Fable 5.1 (cache read $0.25),
 "Claude Opus 4.8 (fast mode) (Preview)" and GPT-6 Astra (>272K $20/$75,
-the table's top). The Claude three are planning-only.
+the table's top). Fable 5.2 (GA 2026-11-09) lists at $8/$40, cache read
+$0.20. The Claude four are planning-only. Anthropic removes
+Opus 4.8 fast mode on 2026-11-30. Requests then error, no fallback.
 
 **soft caps (public preview, CLI 1.0.66+ / SDK 1.0.5+):** `/limits`
 (interactive), `--max-ai-credits` (programmatic). An in-flight response
-finishes before the stop takes effect. A cap can't be set under 30
-credits (1.0.67). GitHub's docs disagree on scope. The CLI reference
-resets a cap each user message. The session-limit how-to spans the
-session. A `-p` run is one message either way.
-Use them to lean on budget pressure, not just watch `/usage` (quota bars).
+finishes first. A cap can't be set under 30 credits (1.0.67). GitHub's
+docs disagree on scope: the CLI reference resets a cap each user message,
+the session-limit how-to spans the session. A `-p` run is one message
+either way. Use them to lean on budget pressure, not just watch `/usage`.
 **Caveat (T25, 2026-07-12): caps are visible to the
 model and can suppress skill loading** — a capped session skipped
-`/smartplan` citing "limited credits"; cap leaves, not a skill-driven
+`/smartplan` citing "limited credits". Cap leaves, not a skill-driven
 orchestrator. (`-p` doesn't expand skill slash-commands. Headless
-sessions still get the descriptions. One-context tasks run inline off
-them, T30. Whether a fan-out task loads flow.md headless is untested.) **Caveat (T28, 2026-07-21): junctioned companion skills
+sessions still get the descriptions, and one-context tasks run inline off
+them, T30. Whether a fan-out task loads flow.md headless is untested.)
+**Caveat (T28, 2026-07-21): junctioned companion skills
 whose target lies OUTSIDE the project root are unreadable** — the
-sandbox denies reads through the junction (a review session honestly
-stood down, 13.2 cr sunk). Trust the checkout with `--add-dir
+sandbox denies reads through the junction (13.2 cr sunk). Trust the
+checkout with `--add-dir
 <checkout>` (or the trusted-directories config) in any project that got
 `install-project.ps1` junctions.
 
 Default subagent concurrency is per plan: Free 2, Pro/Pro+ 4, Max 8,
 Business 16, Enterprise and usage-based billing 32, depth 6 (CLI
 reference, read 2026-09-22). It doesn't say which row a Pro user on
-usage-based billing gets. The same page's env-var table says 32, depth 4.
+usage-based billing gets, and the env-var table says 32, depth 4.
 The `subagents.*` knobs (`maxConcurrency` cap 32, `maxDepth` cap 256,
 `disabledSubagents`) live in `~/.copilot/settings.json` or `/settings`,
 the first two honored only on usage-based billing. Size waves to the row.
@@ -84,25 +87,24 @@ Claude Code's `/usage`. Don't let a session import Claude Code's
 CLI 1.0.85 added per-model AI-credit rows, still with no skill or
 subagent attribution. From 1.0.97 it shows billed credits.
 
-**Live-tested 2026-07-09:** the finer breakdown lives
-elsewhere — `/context` under `/experimental` shows per-source attribution
-(skills, subagents, MCP servers, plugins), and `/statusline`'s
-`ai-credits`/`ai-used` options give always-visible live spend. Check
-`/context` first; the fallback is `run-state.md`'s rows (routed-tier
+**Live-tested 2026-07-09:** `/context` under `/experimental` shows
+per-source attribution (skills, subagents, MCP servers, plugins), and
+`/statusline`'s `ai-credits`/`ai-used` options give live spend. Check
+`/context` first. The fallback is `run-state.md`'s rows (routed-tier
 *intent*, not bill-confirmed landing).
 
 **Headless metering is native now (measured T30):** `-p` runs print an
 `AI Credits` footer, and `~/.copilot/session-store.db`'s
 `assistant_usage_events` table carries per-request nano-AIU (1e9 = one
-credit) — per-session spend is exactly measurable without `/usage`.
+credit), so per-session spend is measurable without `/usage`.
 
-Plan gating: Opus 4.8, Opus 5 (GA 2026-07-24), Opus 5.5 (GA 2026-09-22), Fable 5 and Fable 5.1 (GA 2026-09-01) are documented Pro+/Max. A gate has moved under a live account before (T30). Verify it. Both
-Fables retain data by default for Anthropic's safety classifiers, where
-other Claude models stay zero-data-retention (plans footnote, 2026-09-15).
+Plan gating: Opus 4.8, Opus 5 (GA 2026-07-24), Opus 5.5 (GA 2026-09-22), Fable 5, Fable 5.1 (GA 2026-09-01) and Fable 5.2 (GA 2026-11-09, off by default on Business and Enterprise) are documented Pro+/Max. A gate has moved under a live account before (T30), so verify it. The
+Fables retain data by default for Anthropic's safety classifiers. Other
+Claude models stay zero-data-retention (plans footnote, 2026-09-15).
 **Re-derived 2026-09-15 from `github/docs`
-`model-supported-plans.yml`:** plain Pro excludes GPT-5.5, GPT-5.6 Sol,
-GPT-6 Sol, GPT-6.1 Sol, GPT-6 Astra, GPT-5.4 nano and every Opus and Fable SKU —
-everything else on the roster it reaches, including Terra, GPT-6 Luna,
+`model-supported-plans.yml`:** plain Pro excludes GPT-5.6 Sol,
+GPT-6 Sol, GPT-6.1 Sol, GPT-6 Astra, GPT-5.4 nano and every Opus and Fable SKU.
+It reaches everything else on the roster, including Terra, GPT-6 Luna,
 GPT-5.3-Codex, Kimi K3, Sonnet 5.5, the Gemini Flashes and the Groks
 (re-read 2026-09-29).
 
@@ -110,31 +112,41 @@ GPT-5.3-Codex, Kimi K3, Sonnet 5.5, the Gemini Flashes and the Groks
 Google, xAI, Moonshot and Microsoft models. Grok 4.7 is GA on every paid
 plan at xAI list 2 / 6 (US clusters, read 2026-10-20). Grok 4.5 retired
 2026-10-19 per the changelog, though the docs pages still list it GA.
-Grok 4.6's status is unread today.
+Grok 4.6 is GA on every paid plan including plain Pro, at 2 / 6 (read
+2026-11-02).
 
 Seat verdicts (author direction 2026-09-23: GPT-6 first, extreme savings):
 
-**Luna ceiling.** The session runs `gpt-6-luna`, never Auto. Nothing
-above it runs without the user's yes, asked only for a very important
-choice: a never-Cheap leaf, a fail-twice target, a plan too big for
-inline, a judgment verify. The ask names the model, why, and that the
-brief is written. One yes covers one dispatch, not the session.
-On a no, the work stays at the ceiling and names what it gave up.
+**Luna ceiling.** Luna does as much of the work as it can (author,
+2026-11-03). The session runs `gpt-6-luna`, never Auto, and every
+subagent runs Luna: `@smartplan-scout`, `-implementer-cheap` and
+`-verifier-cheap`, each pinned `[gpt-6-luna]` alone. Nothing above Luna
+is ever dispatched.
 
-- **Luna seats:** scout and Cheap verifier pin `[gpt-6-luna]` alone.
-  GPT-5.6 Luna and Haiku 4.5 price above it. The Cheap implementer pins
-  `[gpt-6-luna, claude-haiku-5.5]` (T46): Haiku 5.5 matches Luna's price
-  to 100K tokens and passed semver2 3 of 3 where Luna missed one case
-  each time, but Luna renamed for half the credits. Luna measures Mechanical (AA 38.1), so the Cheap
-  verifier runs scripted acceptance only and returns UNKNOWN on judgment.
-- **Above the ceiling, each by ask:** planner `[gpt-6.1-sol, gpt-6-sol]`
-  (Reasoning, AA 51.8). Mid lists the same two, then `claude-sonnet-5.5,
-  claude-sonnet-5`. Reserve `[gpt-6-astra,
-  claude-opus-5.5]`, kept for the toughest cases. Verifier
-  `gemini-3.8-flash`, cross-family per `check.md`: 13 of 16 on T42 at
-  5.8 credits, where Terra also caught 13 at 41.7. Fable gets no seat.
-  A seat above Luna may hand work to a Luna seat, never must: on T46 a
-  Mid seat that always did cost 45% more on semver2 for the same score.
+- **A Luna session** works inline and sends a fresh Luna verifier.
+  Luna measures Mechanical (AA 38.1), so that verifier runs scripted
+  acceptance and returns UNKNOWN on judgment. Where the work wants more
+  (a never-Cheap leaf, a fail-twice target, a judgment verify), it
+  writes the brief or report in full, offers a pricier session, and
+  carries on.
+- **A pricier session** (a Sol, Astra, Sonnet or Opus the user chose)
+  is in charge, not a coder. It plans, briefs Luna subagents, and
+  verifies every Luna diff itself.
+  Note: on CLI 1.0.105 only Luna is known to load this skill cleanly
+  on a coding task. Sol stopped on `content_filter` in 15 of 18 runs
+  and Astra in 1 of 1 (T48, T49, 2026-11-04). The block rises with the
+  reference list but also hit a one-file list. Sonnet 5.5 never called
+  the skill from `/smartplan`. Sol's 3 clean runs did the work itself
+  and sent no Luna leaf. So recommend a Luna session on Copilot.
+- **The other profiles** (planner `[gpt-6.1-sol, gpt-6-sol]`, Mid,
+  Reserve `[gpt-6-astra, claude-opus-5.5]`, verifier
+  `gemini-4-hydrogen`) stay for a user who calls one by hand. An Unreal
+  review needs no seat of its own: smartreview detects the project. The skill
+  never does. Fable gets no seat.
+- **Measured against it:** on T46 Haiku 5.5 passed semver2 3 of 3 where
+  Luna missed a case each time, and a Mid seat that always handed off
+  to Luna cost 45% more for the same score. Luna-first is the author's
+  call over both.
 - **Effort lives in `~/.copilot/settings.json`, not the seat file.** CLI
   1.0.88 ignores a seat's `reasoningEffort` and runs subagents at the
   session's, unless `subagents.agents.<name>.effortLevel` pins one (probed
@@ -157,27 +169,30 @@ On a no, the work stays at the ceiling and names what it gave up.
   planner (T43 planned on GPT-6 Sol). The
   rubber-duck critic has no PASS/FAIL protocol and doesn't replace smartcheck.
 `copilot help config` prints a per-build static list that needs no login
-or paid plan. Availability comes from the authenticated server catalog.
-The `/model` picker also shows server models the build doesn't list. So
-a slug is live once a build names it or a paid-plan probe dispatches it.
-The static list isn't proof alone: 1.0.100 still prints six slugs that
+or paid plan. Availability comes from the authenticated server catalog,
+and the `/model` picker also shows server models the build doesn't list.
+So a slug is live once a build names it or a paid-plan probe dispatches
+it. The static list isn't proof alone: 1.0.105 still prints six slugs
 GitHub retired on 2026-10-19 (read 2026-10-20). Stable 1.0.94 names
 `claude-haiku-5.5`. Stable 1.0.98 added `gemini-4-argon` (Gemini 4 Argon,
-GA 2026-10-13, Pro+ up). 1.0.100 lists it. It's unprobed, on a promo
-price to 2026-12-01 and outside Auto. So it isn't a seat yet.
+GA 2026-10-13, Pro+ up), and 1.0.105 lists it. It's unprobed, on a promo
+price to 2026-12-01 and outside Auto, so it isn't a seat yet. 1.0.106
+adds GPT-6.1 Terra to the picker and 1.0.109 Fable 5.2. Gemini 4 Carbon
+is GA from 2026-11-10 (Pro+ up, $2/$10 to 2026-12-01, then $4/$20), with
+no CLI slug yet.
 
 **The cost ceiling (`routing.md` § The cost ceiling) binds pinned seats
 too.** With the session pinned — never Auto, where the incumbent is
 unknown and pins are ignored — no initial leaf pick prices above the
 session's own model. The profile set above is priced for that, and
-anything above the session seat (Strong verifier, Opus planner, a
-never-Cheap leaf forced to the Mid seat on a Luna session) is the plan-gate
-ask, not a silent default.
+anything above the session seat (Strong verifier,
+Opus planner, a never-Cheap leaf forced to the Mid seat on a Luna session)
+is the plan-gate ask, not a silent default.
 
-**Long-context surcharge.** The OpenAI and xAI SKUs charge one that
-Anthropic rows lack (Sol >272K $8/$30 · Terra >272K $4/$18 · Luna >200K
+**Long-context surcharge.** The OpenAI and xAI SKUs charge one, and so does
+Claude Haiku 5.5 (>100K $0.50/$2.50 · Sol >272K $8/$30 · Terra >272K $4/$18 · Luna >200K
 $0.40/$1.80 · GPT-6 and 6.1 Sol >272K $4/$15 · GPT-6 Luna >272K
-$0.20/$0.75 · Grok ≥200K $4/$12, 2026-09-22) — price big-context leaves
+$0.20/$0.75 · Grok >200K $4/$12, 2026-09-22) — price big-context leaves
 and verifies off that column. The GPT-5.5 and GPT-5.4 rows went with
 their 2026-10-19 retirements.
 
@@ -189,24 +204,27 @@ read.
 
 **Auto model selection, the honest retreat candidate (re-checked
 2026-08-05, tiers added 2026-09-20):** Auto has been **GA since 2026-04-17
-across all plans**, and it routes on *evaluated task complexity*, not
-availability alone (changelog 2026-04-17, auto-model-selection). **Three
+across all plans** and routes on *evaluated task complexity*
+(changelog 2026-04-17, auto-model-selection). **Three
 user-selectable Auto tiers landed with the 2026-09-14 docs change —
 Efficiency, Balance, Intelligence** — in VS Code, Copilot CLI and the
-Copilot App: a complexity dial over Auto's own routing. Usage bills as the
-model Auto picks, plus the 10% paid-plan discount. Auto won't pick a model
-the plan excludes. **GPT-5.3-Codex is the base and the LTS last resort** on
-Business and Enterprise. CLI Auto's pool (GPT-6 Astra from 2026-09-16)
-lists Gemini 3.8 Flash as Included (live table, read 2026-10-20). A
-Gemini survives the 2026-10-19 retirements. Say the uncomfortable part plainly:
-description-level routing is smartplan's stated surviving value, and on this
-harness it's first-party now. What's left for us here is the regime gate and
-the verify floor, not the act of picking a model. Routing runs "along
-natural cache boundaries" so it stays cache-safe, though that's the page's
-rationale rather than a worded guarantee. Split guidance:
+Copilot App, as a complexity dial. Since 2026-10-28 the
+CLI, VS Code, the app and JetBrains show Copilot Fusion in the picker in
+place of Auto, and github.com, Visual Studio and the Mobile beta do from
+2026-11-17. Fusion Standard is on every plan, High and Max on Pro+ and
+up. It bills each model it uses, at 30% off on paid plans through
+2026-11-30. The 10% Auto discount now covers Chat and cloud agent only.
+Auto won't pick a model the plan excludes. **GPT-5.3-Codex is the base and
+the LTS last resort** on Business and Enterprise. CLI Auto's pool (GPT-6
+Astra from 2026-09-16) lists Gemini 3.8 Flash as Included (live table, read
+2026-10-20), until it leaves Copilot 2026-12-14. Description-level
+routing is smartplan's stated surviving value, and here it's first-party
+now. What's left for us is the regime gate and the verify floor. Routing
+runs "along natural cache boundaries" so it stays cache-safe, though
+that's the page's rationale rather than a worded guarantee. Split guidance:
 **inline/fast-path sessions → Auto is the sensible default, and the fair
 control to measure against.** On individual plans Auto can also route to
-codenamed evaluation models. Record or disable the evaluation-models
+codenamed evaluation models, so record or disable that
 setting for a control arm. Sessions *dispatching a tiered wave* still pin
 explicit models (under Auto a subagent inherits the resolved session model
 whatever its pin says, per the CLI reference, read 2026-09-15).
@@ -218,12 +236,11 @@ credit-billed default — script stage first, model pass batched + sampled
 ## Context tiers (docs, 2026-09-15)
 
 Default tier (picker, 2026-08-06): every Claude model here is **264K**, and
-so are the Geminis. GPT-5.6 Sol/Terra
-get **400K**; Luna and Grok 4.5 **328K** (Grok 4.5 has retired. Grok
-4.7's tier is unread). More room than a Claude seat
-means a cross-family seat: context, not tiering. Reasoning reads Medium
-everywhere except **Kimi K3 (High)**. Most also offer a **selectable 1M
-tier** (`--context long_context`).
+so are the Geminis. GPT-5.6 Sol/Terra get **400K**. Luna and Grok 4.5 get
+**328K** (Grok 4.5 has retired. Grok 4.7's tier is unread). More room than
+a Claude seat means a cross-family seat: context, not tiering. Reasoning
+reads Medium everywhere except **Kimi K3 (High)**. Most also offer a
+**selectable 1M tier** (`--context long_context`).
 
 ## Per-seat model control isn't guaranteed here (checked 2026-08-05)
 
@@ -232,30 +249,30 @@ way, and it's two separate reports:
 
 - **copilot-cli#2758** (open, opened 2026-04-16). When the session model has
   a lower cost multiplier, sub-agent model overrides get downgraded to the
-  session model. That covers both carriers we use, `.agent.md` frontmatter
-  and a `task()` call. The CLI logs it itself: `Downgrading subagent model
+  session model, via both `.agent.md` frontmatter and a `task()` call. The
+  CLI logs it: `Downgrading subagent model
   from "claude-sonnet-4.6" (1x) to session model "gpt-4.1" (0x)`. This repo's
   own `.github/agents/*.agent.md` pins are subject to it.
 - **copilot-cli#3824** (closed 2026-06-17, one day after opening, with no
   visible resolution note). Sub-agent types map to their own models
   independent of the session model, and a server-side treatment arm can route
   a sub-agent to a different model family. Nothing tells you which model
-  actually ran. **Closed isn't evidence of fixed**, so treat the mismatch
+  ran. **Closed isn't evidence of fixed**, so treat the mismatch
   class as live until a run with a pinned session model shows otherwise.
 
 So per-seat model control on Copilot CLI is **not currently guaranteed**. Pin
-the seats anyway, since the pins are the only statement of intent we have,
-and report a routed tier as intent rather than as bill-confirmed landing. The
-verify floor doesn't depend on the pins landing, which is where the value
-case belongs. Never mix Auto with tiered dispatch.
+the seats anyway, as the only statement of intent we have,
+and report a routed tier as intent rather than bill-confirmed landing. The
+verify floor doesn't depend on the pins landing. Never mix Auto with tiered
+dispatch.
 
 ## Dispatch engine — `task` tool vs `/fleet` (updated 2026-07-09)
 
 After the step-2 plan gate, fan the leaves out yourself — **don't ask the
-human to activate anything.** The model-invocable path is Copilot's built-in
-**`task` tool** (`task(agent_type=…)`): issue several `task` calls in one
-turn and they **run in parallel**, bounded by the subagent *concurrency*
-limit (set per plan, § AI-credit economics, and distinct from the
+human to activate anything.** Use Copilot's built-in
+**`task` tool** (`task(agent_type=…)`): several `task` calls in one
+turn **run in parallel**, bounded by the subagent *concurrency*
+limit (per plan, § AI-credit economics, distinct from the
 *depth* limit). A maintainer calls this the *agent-driven equivalent of
 `/fleet`* (copilot-cli#3568). <!-- claim:copilot-task-tool-parallel-dispatch --> The plugin agents in `.github/agents/`
 (`@smartplan-planner` / `@smartplan-implementer` / `@smartplan-implementer-cheap` /
@@ -264,8 +281,8 @@ limit (set per plan, § AI-credit economics, and distinct from the
 `disable-model-invocation`:** since v1.0.74 Copilot enforces it by hiding
 the agent from `task` too (probe 2026-09-23, CLI 1.0.83: "Unknown
 agent_type"), which had left all seven undispatchable. So the concurrent
-wave works, and the family's core rule holds (*never ask the user to
-invoke anything*). The Luna ceiling, not the field, gates the dear seats.
+wave works and the core rule holds (*never ask the user to
+invoke anything*). The Luna ceiling, not the field, keeps the dear seats out.
 
 Built-in defaults (CLI reference, read 2026-10-20): `task` runs
 gpt-5.6-luna, falling back to claude-haiku-4.5. `explore` runs
@@ -280,26 +297,26 @@ parent's effort, not the session's `medium`. `~/.copilot/agents` here
 junctions to `.github/agents`, and a same-named agent loaded by
 `--add-dir` lost to it. A trial seat needs its own name. 1.0.96
 `/add-dir` grants sandbox access. 1.0.97 adds agent-scoped hooks.
-Stable is 1.0.100 (read 2026-10-20).
+Stable is 1.0.113 (read 2026-11-17).
 
 **What still needs a human is `/fleet`** — the heavier *orchestrated* engine
 on the same task machinery (decompose → manage dependencies → background run
 → validate → synthesize; its validation is NOT a substitute for
 `smartcheck`). The model **can't** self-trigger `/fleet` (three human triggers:
 typed, autopilot after `/plan`/Shift+Tab, or the `--fleet` launch flag,
-which also runs headless under `-p`) — treat it as an
+which also runs headless under `-p`). Treat it as an
 **optional** upgrade for a big background wave, offered in passing, never
 blocked on.
 
-One honest caveat: the genuinely serial path is single-agent
-auto-inference, which delegates to *one* agent. With the field gone it
-can pick a seat by description. The older `infer` key is retired, though the CLI
-reference's table still lists it. Concurrency comes from the `task` tool. Monitor with `/tasks`.
+The serial path is single-agent auto-inference, which delegates to *one*
+agent and can pick a seat by description. The older `infer` key is retired,
+though the CLI reference's table still lists it. Concurrency comes from the
+`task` tool. Monitor with `/tasks`.
 
 ## Command naming — plugin `sp`, executor hidden (why it's set up this way)
 
 On a marketplace install Copilot always namespaces commands as
-`<plugin>:<skill>`; there is **no bare form, no plugin default-command, and
+`<plugin>:<skill>`. There is **no bare form, no plugin default-command, and
 no command alias** — a skill has exactly one name, shown bare when
 project-local and namespaced when plugin-installed. The `:` prefix is the
 **`plugin.json` `name` field** (not the directory, not the marketplace
@@ -307,33 +324,32 @@ name), and the `/` menu is **plain alphabetical with no ordering/priority
 knob.** *(Re-verified 2026-07-22 against docs.github.com's CLI plugin reference.)* Two things are designed around that:
 
 1. The plugin package is named **`sp`**, not `smartplan`, so the entry point
-   reads `/sp:smartplan` instead of the redundant `smartplan:smartplan` —
-   while the skill dirs stay `smart*`, so a **project-local checkout still
+   reads `/sp:smartplan` instead of `smartplan:smartplan`.
+   The skill dirs stay `smart*`, so a **project-local checkout still
    invokes the branded bare `/smartplan`** (from `.claude/skills`, the only
    project skill tree this repo ships).
-2. `smartexec` — a machine payload the orchestrator dispatches, never a
+2. `smartexec` — a machine payload, never a
    human `/`-command — carries **`user-invocable: false`**, which drops it
-   from the `/` menu while leaving it model-invocable (copilot-cli#3095) —
-   and since v1.0.74 (2026-07-23) `disable-model-invocation` is actually
-   enforced too (a live bug before then), so the payload also stays out of
-   auto-invocation;
-   since `exec` < `plan` it was the only skill sorting *above* `smartplan`,
-   so hiding it makes `smartplan` the top/highlighted pick and `/sp`+Enter
-   lands on it.
+   from the `/` menu while leaving it model-invocable (copilot-cli#3095).
+   Since v1.0.74 (2026-07-23) `disable-model-invocation` is enforced
+   too (a live bug before then), so the payload also stays out of
+   auto-invocation. Since `exec` < `plan` it was the only skill sorting
+   *above* `smartplan`, so hiding it makes `smartplan` the top pick and
+   `/sp`+Enter lands on it.
 
 Diagnostic: `copilot skill list` (confirm the exact flag with `--help`;
 machine output may be `--output-format=json`, printing each skill's resolved
 `source`/`path`). A true bare `/smartplan` from a marketplace install is
 **not** achievable — only a project-local checkout yields it. (Both paths
-serve `.claude/skills` directly, so there's one copy of every skill and
-uncommitted edits are live immediately in project-local use.)
+serve `.claude/skills` directly, so uncommitted edits are live at once in
+project-local use.)
 
 ## Marketplace install vs project-local — they don't merge
 
-Plugin skills load at the **lowest** priority slot; `.github/skills` and
+Plugin skills load at the **lowest** priority slot. `.github/skills` and
 `.claude/skills` are **project-level** locations, not plugin ones. A
 project-local skill of the same name silently wins and the plugin copy never
-loads, with no warning — so a marketplace install plus a project-local
+loads, with no warning, so a marketplace install plus a project-local
 checkout is not additive. Pick one. (Verified 2026-07-22, docs.github.com
 Copilot CLI plugin reference.)
 
@@ -350,12 +366,12 @@ Copilot CLI plugin reference.)
   1.0.86, default false).
 - **Hooks:** fully documented at docs.github.com's hooks-reference
   (checked 2026-07-24): JSON under `.github/hooks/` (repo),
-  `~/.copilot/hooks/` (user), or inline in the settings files; 14 events
+  `~/.copilot/hooks/` (user), or inline in the settings files. 14 events
   including `preToolUse` — the one **fail-closed** event, where a crash
   or any non-zero exit denies (a timeout fails open) — and `agentStop`, where an
   always-blocking hook force-ends after 8 consecutive blocks
   (`stop_hook_active` flag, v1.0.72). The §A enforcement-hook pattern ports
-  directly; a smartcheck-before-done gate belongs on `agentStop`/
+  directly. A smartcheck-before-done gate belongs on `agentStop`/
   `preToolUse`.
 - **Claude Code hooks run here too.** <!-- claim:hook-bash-missing-2026-10-08 --> In a trusted folder Copilot runs a
   repo's `.claude/settings.json` hooks (`PreToolUse` matches `task` as
@@ -364,7 +380,7 @@ Copilot CLI plugin reference.)
   dispatch, which is why the enforcement hook's command exits 0 when its
   script is missing (`docs/enforcement-hook.md`).
 - **Reasoning effort:** `--effort none|minimal|low|medium|high|xhigh|max` tunes depth
-  separately from model — drop effort on mechanical fan-outs before dropping
+  separately from model. Drop effort on mechanical fan-outs before dropping
   model tier. `--effort` and `~/.copilot/settings.json`'s `effortLevel`
   (low to xhigh) are session-wide. Per-seat effort lives in
   `subagents.agents.<name>.effortLevel` (above), since dispatch ignores a
@@ -372,12 +388,11 @@ Copilot CLI plugin reference.)
 
 ## Testing against Copilot cheaply (the probe-cost playbook, 2026-07-12)
 
-Copilot is the harness where costs are *observable*, so it stays the
-primary test target — and probe spend is engineered down with these
-levers, in order of measured impact:
+Copilot is where costs are *observable*, so it stays the primary test
+target. Levers for cutting probe spend, in order of measured impact:
 
 1. **Script/oracle grading first** — precomputed hidden oracles grade at
-   zero credits; model verifiers only where judgment is the question
+   zero credits. Model verifiers only where judgment is the question
    (T8–T13 standard).
 2. **Batch verification** — one context per ~3 same-class leaves: 32% of
    per-leaf verify cost (T10), FAIL-isolation proven (T11).
@@ -385,7 +400,7 @@ levers, in order of measured impact:
    subject, script-write the leaves (T11: a full seeded-FAIL batch probe
    for 7.1 cr total).
 4. **`--resume` for same-seat repairs** — a repair belongs to the
-   executor's own context; resuming its session rides the warm cache
+   executor's own context, and resuming rides the warm cache
    instead of paying a fresh 75–160k cold context. Never for verifiers
    (independence requires fresh context).
 5. **`/limits` / `--max-ai-credits` caps on probe sessions** — bound the
@@ -393,40 +408,39 @@ levers, in order of measured impact:
    cr, T9). Caps can't go under 30 cr. They bound that tail, not a
    normal 1 to 13 cr leaf.
 6. **Minimal probe workspace** — dispatch context is ~40% of a Copilot
-   dispatch's bill (cache reads of the session tree); probes that don't
+   dispatch's bill (cache reads of the session tree). Probes that don't
    need the full skill tree should run from a stripped directory.
-7. **Cheapest-capable probe models** — mechanism probes (does the lever
-   work?) don't need top tiers. GPT-6 Luna, the ceiling model, is the
+7. **Cheapest-capable probe models** — mechanism probes don't need top
+   tiers. GPT-6 Luna, the ceiling model, is the
    probe workhorse (T43, T46). Record its probe outcomes (`routing.md` §
    Seat eligibility).
 
 ## Running real UE5 work cheaply on Copilot (not just probing, 2026-07-12)
 
-The playbook above is for *testing* the skill; this is for *doing* Unreal
-work, where the bill is dominated by two things — engine context and a
-forced-high verify tier. Levers, most impactful first:
+This is for *doing* Unreal work, where the bill is dominated by engine
+context and a forced-high verify tier. Levers, most impactful first:
 
 1. **Cross-family verify, on price, not because Opus is gated.** A UE5
    gameplay leaf forces an Opus-comparable verify
-   (`cpp-gamedev-check.md`). Route it to the **Gemini 3.8 Flash**
-   cross-family verifier (`gemini-3.8-flash`) per `check.md` —
+   (`cpp-gamedev-check.md`). Route it to the **Gemini 4 Hydrogen**
+   cross-family verifier (`gemini-4-hydrogen`) per `check.md`. It's
    decorrelated on the shared-blind-spot categories UE5 lives in, and it
-   dodges the gate. **Measured: 3.8 Flash caught 13 of 16 seeded C++
-   defects on T42, level with GPT-5.6 Terra at a seventh of the cost.**
+   dodges the gate. **Its predecessor 3.8 Flash caught 13 of 16 seeded C++
+   defects on T42, level with GPT-5.6 Terra. Hydrogen is unmeasured.**
    C++ UB leaves still take a Strong verifier (`check.md`). Holds whether
    or not your Opus pin lands.
 2. **Context discipline is the other ~40%.** Engine headers,
    `*.generated.h` and large TUs reload on each cold subagent cache (5 min
-   on Claude seats, 30 min at OpenAI from GPT-5.6, pass-through undocumented),
-   and dispatch context is ~40% of a Copilot bill. Scope each brief to the
-   touched TU plus the *minimal* engine surface; never hand a leaf a whole
+   on Claude seats, 30 min at OpenAI from GPT-5.6, pass-through undocumented).
+   Scope each brief to the
+   touched TU plus the *minimal* engine surface. Never hand a leaf a whole
    module. Keep the cached prefix stable across a wave (`caching.md`).
    The CLI's C++ language server indexes the whole codebase by default
    from 2026-09-22. Symbol lookups may undercut grep-and-read on engine
    headers (unmeasured). The first UE5 index build costs time and memory.
 3. **Batch-verify gameplay leaves.** ~3 same-profile leaves share one
    verifier context (`check.md`) at 32% of per-leaf verify cost, and the
-   engine-context load is paid once, not three times.
+   engine-context load is paid once.
 4. **Drop effort before model** where the seat has a dial: a mechanical UE5
    stub runs low-effort at its floor before a pricier model, but keep the
    *verify* at strength (that is where UE5 bugs hide).
@@ -439,6 +453,6 @@ rows (CLI 1.0.85+), `/usage` has no skill or context attribution. The
 credits a wave "cost" blend skill + engine-context
 overhead with the work itself. For a defensible number, run the measured
 leaf in a **minimal workspace** and cross-check `/context` under
-`/experimental` (§ `/usage` ceiling above) so the figure attributed to the
-work excludes skill/context overhead — otherwise a UE5 cost is an aggregate
+`/experimental` (§ `/usage` ceiling above) so the figure excludes
+skill/context overhead. Otherwise a UE5 cost is an aggregate
 with an asterisk. (Measured across T17's three verify arms.)

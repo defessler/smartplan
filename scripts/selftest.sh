@@ -51,9 +51,10 @@ done
 echo "== smartplan selftest (static install surface) =="
 echo
 
-# (1) Canonical skill tree: the six family skills, each with a SKILL.md
+# (1) Canonical skill tree: the thirteen skills every bundle ships (smartcache
+# isn't required, since one bundle drops it), each with a SKILL.md
 echo "-- (1) skill tree --"
-SKILLS="smartplan smartexec smartreview smartwiki smartvoice smartdiagram"
+SKILLS="smartplan smartexec smartflow smartroute smartcost smartbrief smartcheck smartcheck-cpp smartreview smartwiki smartvoice smartdiagram smartdiff"
 for s in $SKILLS; do
   if [ -f "$SKILLS_ROOT/$s/SKILL.md" ]; then
     ok "skill present: $s"
@@ -131,9 +132,12 @@ done
 
 # (3) Flow-critical references: every file SKILL.md's flow loads must exist
 echo "-- (3) flow-critical references --"
-for r in flow.md routing.md model-classes.md brief.md check.md \
-         cpp-gamedev-check.md artifacts.md; do
-  if [ -f "$SKILLS_ROOT/smartplan/references/$r" ]; then
+# Each feature is its own part skill since v4.164.0, so a reference lives
+# under the part that owns it.
+for r in smartflow/flow.md smartroute/routing.md smartroute/model-classes.md \
+         smartbrief/brief.md smartcheck/check.md \
+         smartcheck-cpp/cpp-gamedev-check.md smartflow/artifacts.md; do
+  if [ -f "$SKILLS_ROOT/${r%%/*}/references/${r#*/}" ]; then
     ok "reference present: $r"
   else
     bad "missing flow-critical reference: $r"

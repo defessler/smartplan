@@ -6,11 +6,10 @@ manifest, freezing shared surfaces, or resuming a crashed run.*
 ## run-state.md — the live, resumable run-manifest
 
 One row per **leaf in the current plan**, written by the orchestrator at
-every dispatch/verify/escalate transition, living at the project repo root.
-A manifest updated **in place**, not a log. Since the outcome ledger's
-removal it is also the run's **outcome record**: close each row with final
-status, attempts, and a note carrying any escalation report, over-tier
-override, or script path.
+every dispatch/verify/escalate transition, at the project repo root.
+Updated **in place**, not a log. It is also the run's **outcome record**:
+close each row with final status, attempts, and a note carrying any
+escalation report, over-tier override, or script path.
 
 | leaf | status | blocked-by | brief-hash | tier | attempts | oracle | note |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -22,23 +21,22 @@ override, or script path.
   renames it reads, from flow.md step 1's pair test. A leaf is ready once
   all of them are `passed`. A slow sibling never stalls an unrelated chain.
 - **brief-hash** — short hash of the compiled brief (or the plan's task
-  text for a Sonnet-tier leaf): lets a resume tell a stale row (brief
+  text for a Sonnet-tier leaf), so a resume can tell a stale row (brief
   changed → re-brief, re-dispatch) from a current one.
 - **attempts** — the durable strike count the fail-twice rule reads: bump
-  at every dispatch, note strikes in `note`. This column is what makes
-  fail-twice survive a crash.
+  at every dispatch, note strikes in `note`. It makes fail-twice survive a
+  crash.
 - **oracle** — the tier the leaf's ACCEPTANCE actually ran at (`check.md`
   step 2): **1** executable, **2** fresh-context model, **3**
-  same-context. Written at verify, not at plan. It does for the verify
-  floor what `attempts` does for fail-twice — puts the rule on disk, where
-  a compaction can't delete it.
+  same-context. Written at verify, not at plan. It puts the verify floor on
+  disk, where a compaction can't delete it.
 
 **Resume recipe:** reload the persisted plan; skip every row already
 `passed`; re-dispatch everything else (`dispatched`/`failed`/`escalated`
 rows are unknown state, not trusted state) — **except `attempts`: restore
 it, never reset it.** Two strikes escalate even across the interruption.
 
-**Delete them after human acceptance.** These land at the *consuming*
+**Delete them after human acceptance.** They land at the *consuming*
 repo's root and nothing cleans them up. Measured 2026-08-05: three such
 files from a 2026-07-10 run still sat in an unrelated project's root,
 untracked and un-ignored, one `git add -A` from a commit. Add them to
@@ -76,8 +74,8 @@ into chat as **one compact line**:
 
     ▶ 4 running: L1 renames→haiku · L2 parser→sonnet · L3 tests→sonnet · L4 scout→haiku | seat: opus (plan)
 
-Emit **only at transitions** — never a polling turn, never per-leaf
-narration; that spacing keeps the cost ~30–50 output tokens per wave
+Emit **only at transitions**, never a polling turn or per-leaf
+narration. That keeps the cost ~30–50 output tokens per wave
 boundary, piggybacked on a turn that was happening anyway. A wide wave
 compresses to per-tier counts (`▶ 7 running: 5×haiku · 2×sonnet | seat:
 opus (integrate)`). Between transitions the harness's **zero-token**
