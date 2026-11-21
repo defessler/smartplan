@@ -150,6 +150,17 @@ def find_editor(uproject):
     return None
 
 
+def export_command(editor, uproject, manifest):
+    """The headless editor command that runs bp_export.py over a manifest."""
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bp_export.py')
+    # UE reads -script="<file> <args>" from the raw command line, so build the
+    # string by hand. A list would quote the whole switch and lose the argument.
+    fwd = lambda p: p.replace('\\', '/')
+    return (f'"{editor or "UnrealEditor-Cmd.exe"}" "{uproject}" -run=pythonscript '
+            f'-script="{fwd(script)} {fwd(manifest)}" -EnablePlugins=PythonScriptPlugin '
+            '-unattended -nop4 -nosplash -NullRHI -stdout')
+
+
 def prepare_assets():
     ap = argparse.ArgumentParser(description='Prepare old/new Blueprint exports for diffview.')
     ap.add_argument('--project', required=True, help='path to the .uproject')
@@ -202,13 +213,7 @@ def prepare_assets():
     with open(man, 'w', encoding='utf-8') as fh:
         json.dump({'out': out, 'project': uproject, 'assets': assets, 'skipped': skipped}, fh, indent=1)
     editor = a.editor or find_editor(uproject)
-    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bp_export.py')
-    # UE reads -script="<file> <args>" from the raw command line, so build the
-    # string by hand. A list would quote the whole switch and lose the argument.
-    fwd = lambda p: p.replace('\\', '/')
-    cmd = (f'"{editor or "UnrealEditor-Cmd.exe"}" "{uproject}" -run=pythonscript '
-           f'-script="{fwd(script)} {fwd(man)}" -EnablePlugins=PythonScriptPlugin '
-           '-unattended -nop4 -nosplash -NullRHI -stdout')
+    cmd = export_command(editor, uproject, man)
     where = f' from the shelf of changelist {a.changelist}' if shelved else ''
     print(f'{man}: {len(assets)} assets to export{where}, {len(skipped)} skipped '
           '(levels, outside Content, or not in the client view)')

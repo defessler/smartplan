@@ -46,6 +46,13 @@ A mismatch is refused, never guessed at.
 - **Claude Code**: before-images come from each Edit or Write result's
   `originalFile`, then the previous edit in the chain, then the
   `file-history` backups. Patches come from `structuredPatch`.
+- **Unreal assets an MCP tool saved** (Claude Code): Aethyr lists every
+  package a call saved as `saved_packages` in the tool's result, with the
+  SHA-1 and blob path of the file before and after. Both sides are copied
+  from those blobs into `<output>/bp`, and each one is checked against its
+  hash first. A blob that's missing (pruned after 7 days) or doesn't match
+  is refused. The range rule is the same as for files, the first save's
+  before-image against the last save's after-image.
 
 Each file is one comparison for the whole range: the file before the
 first agent edit against the file after the last, however many messages
@@ -63,6 +70,8 @@ a change:
 - the person changed the agent's proposed edit before accepting it
 - the file changed between two agent edits (a hand edit, a formatter).
   That change is inside the file's comparison, so check it by hand
+- an asset's blob is missing or fails its hash check, or an asset was
+  saved between two agent saves
 
 The page shows what was proved, and it marks each file that changed
 between two agent edits with a banner. Treat the rest as unreviewed.
@@ -78,6 +87,14 @@ Unreal project and the system temp folder elsewhere:
 - `prompts.md` (the human messages in scope) and `transcript.md`
   (replies and tool calls, private reasoning left out)
 - `index.html`, the same page `diffview.py` renders
+- `bp/`, when an MCP tool saved Unreal assets: `manifest.json` and both
+  sides of each asset, ready for `bp_export.py`. `--export-assets` runs
+  that export in a headless editor (Windows, 30 to 90 seconds, the same
+  as step 2 of the main procedure) and puts the Blueprint diff on the
+  page. Without it the page lists the assets as binary files. `--project`
+  names the `.uproject` when it can't be found from the files, and
+  `--editor` names `UnrealEditor-Cmd.exe`. Levels are listed but not
+  exported
 
 The page lists source files only. `--all-files` adds docs and data.
 `--notes` takes the same JSON as the main procedure, and `--review`

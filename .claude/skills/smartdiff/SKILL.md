@@ -88,6 +88,10 @@ changed between two agent edits. The page marks that file. Say so when
 reporting. Scope flags, evidence and outputs:
 `references/trail.md`.
 
+When the report's `assets` is above 0, an MCP tool (Aethyr) saved
+Unreal assets in the range. Add `--export-assets` for their Blueprint
+diff, and close the editor first, as in step 2.
+
 ## What the Blueprint diff shows
 
 Nodes match by `NodeGuid`. A pasted node pairs with the one it

@@ -18,6 +18,11 @@ resolve, the transcript written most recently is the one running this.
 Every change is rebuilt from recorded evidence: the file as it was before each
 edit plus the patch the tool applied. A change it can't prove is left out and
 reported, and the run exits 2 (partial) instead of 0.
+
+Unreal assets an MCP tool saved (Aethyr lists them as saved_packages in each
+result, with the hash and path of the file before and after) are staged for a
+Blueprint diff in <output>/bp, checked against their hashes. --export-assets
+runs the headless export there and puts the graph diff on the page.
 """
 import argparse
 import difflib
@@ -427,6 +432,7 @@ class ClaudeSession:
     def extract(self, selected, generated):
         calls = {e["id"]: e for e in self.events if e["kind"] == "call"}
         out, warnings = Comparisons(), []
+        self.assets = AssetChanges()
         for message, interval in selected:
             chains, failed, shell = {}, set(), False
             for event in interval:
@@ -439,6 +445,10 @@ class ClaudeSession:
                     continue
                 if name == "NotebookEdit":
                     warnings.append(f"{message['id']}: NotebookEdit has no supported attribution evidence.")
+                    continue
+                if name.startswith("mcp__"):
+                    for package in saved_packages(event):
+                        self.assets.add(package, message["id"])
                     continue
                 if name not in ("Edit", "Write", "MultiEdit"):
                     continue
@@ -489,7 +499,7 @@ class ClaudeSession:
                 if k not in failed:
                     for path, before, after in segs:
                         out.add(path, before, after, message["id"])
-        return out.items(), warnings + out.gaps()
+        return out.items(), warnings + out.gaps() + self.assets.gaps()
 
 
 # ------------------------------------------------------------------ shared
@@ -524,6 +534,146 @@ class Comparisons:
         return [f"{c['path']}: The file changed between two agent edits, outside the recorded edits. "
                 "The comparison runs from before the first agent edit to after the last, so that change is included."
                 for c in self.list if c["gaps"] and c["before"] != c["after"]]
+
+
+def saved_packages(event):
+    """The saved_packages an MCP tool result lists, or none. Aethyr puts them in
+    the result's JSON: the transcript's structured record when it has one, else
+    the text block the result was sent as."""
+    found = []
+
+    def take(obj):
+        if isinstance(obj, dict) and isinstance(obj.get("saved_packages"), list):
+            found.extend(p for p in obj["saved_packages"] if isinstance(p, dict) and isinstance(p.get("package"), str))
+            return True
+        return False
+
+    d = event.get("detail")
+    if isinstance(d, dict) and (take(d) or take(d.get("structuredContent"))):
+        return found
+    c = event.get("content")
+    if isinstance(c, str):
+        texts = [c]
+    elif isinstance(c, list):
+        texts = [b.get("text", "") for b in c if isinstance(b, dict) and b.get("type") == "text"]
+    else:
+        texts = []
+    for text in texts:
+        try:
+            obj = json.loads(text)
+        except ValueError:
+            continue
+        if take(obj) or (isinstance(obj, dict) and take(obj.get("structuredContent"))):
+            break
+    return found
+
+
+class AssetChanges:
+    """One comparison per Unreal package for the whole range, like Comparisons:
+    the image before the first save an MCP tool reported against the image after
+    the last one."""
+
+    def __init__(self):
+        self.list = []
+
+    def add(self, entry, message):
+        side = {k: entry.get(k) for k in ("file", "before", "after", "before_blob", "after_blob")}
+        side["deleted"] = bool(entry.get("deleted"))  # a removed package has null after and after_blob
+        prior = next((a for a in self.list if a["package"] == entry["package"]), None)
+        if prior is None:
+            self.list.append({"package": entry["package"], **side, "messages": [message], "gaps": 0})
+            return
+        if prior["after"] != side["before"]:
+            prior["gaps"] += 1
+        for k in ("file", "after", "after_blob", "deleted"):
+            prior[k] = side[k]
+        if message not in prior["messages"]:
+            prior["messages"].append(message)
+
+    def items(self):
+        return [a for a in self.list if a["before"] != a["after"]]
+
+    def gaps(self):
+        return [f"{a['package']}: The asset was saved between two agent saves, outside the recorded ones. "
+                "The comparison runs from before the first agent save to after the last, so that change is included."
+                for a in self.list if a["gaps"] and a["before"] != a["after"]]
+
+
+def find_uproject(*starts):
+    for start in starts:
+        if not start:
+            continue
+        for d in [Path(start)] + list(Path(start).parents):
+            hits = sorted(d.glob("*.uproject")) if d.is_dir() else []
+            if hits:
+                return hits[0]
+    return None
+
+
+def stage_assets(assets, folder, uproject):
+    """Write bp_export.py's manifest for the assets, both sides copied from the
+    MCP server's blobs after a hash check. Levels are listed but not exported,
+    the same as bp_prepare.py. Returns the manifest's entries and the warnings."""
+    src = folder / "src"
+    (src / "new").mkdir(parents=True, exist_ok=True)
+    root = Path(uproject).parent
+    entries, skipped, warnings = [], [], []
+    for a in assets:
+        file = a.get("file") or a.get("after_blob") or a.get("before_blob") or ""
+        ext = os.path.splitext(file)[1] or ".uasset"
+        try:
+            rel = os.path.relpath(file, root).replace("\\", "/") if file else a["package"]
+        except ValueError:  # another drive on Windows
+            rel = a["package"]
+        if ext.lower() == ".umap":
+            skipped.append(rel)
+            continue
+        # The package name and the extension come from a tool's result, so they name nothing on
+        # disk until they pass: a long package name made of plain path characters, and an asset
+        # extension. The staged file must also land inside src.
+        package = a["package"]
+        flat = package.strip("/").replace("/", ".")
+        if (not re.fullmatch(r"/[A-Za-z0-9_]+(?:/[A-Za-z0-9_\- ]+)+", package) or ".." in package
+                or ext.lower() not in diffview.ASSET_EXT):
+            warnings.append(f"{package!r}: not a package name or asset file that can be staged.")
+            continue
+        status = "added" if a["before"] is None else "deleted" if a.get("deleted") else "modified"
+        entry = {"file": rel, "package": package, "flat": flat,
+                 "status": status, "new": status != "deleted", "old_file": None}
+        try:
+            for side, dst in (("before", src / (flat + ext)), ("after", src / "new" / (flat + ext))):
+                if not dst.resolve().is_relative_to(src.resolve()):
+                    raise EvidenceError("The staged file would land outside the export folder.")
+                if a[side] is None:
+                    continue
+                blob = a.get(side + "_blob")
+                if not blob:
+                    raise EvidenceError(f"The {side} image has no blob.")
+                data = Path(blob).read_bytes()
+                if hashlib.sha1(data).hexdigest() != a[side]:
+                    raise EvidenceError(f"The {side} blob doesn't match its recorded hash.")
+                dst.write_bytes(data)
+                entry["old_file" if side == "before" else "new_file"] = str(dst)
+        except (EvidenceError, OSError) as error:
+            warnings.append(f"{a['package']}: {error}")
+            continue
+        entries.append(entry)
+    (folder / "manifest.json").write_text(json.dumps(
+        {"out": str(folder), "project": str(uproject), "assets": entries, "skipped": skipped}, indent=1), encoding="utf-8")
+    return entries, warnings
+
+
+def export_assets(folder, uproject, editor=None):
+    """Run bp_export.py in a headless editor over the staged manifest. True when
+    the editor ran, whatever it managed to export (export.log has the detail)."""
+    import bp_prepare  # noqa: E402, the same folder
+    editor = editor or bp_prepare.find_editor(str(uproject))
+    if not editor:
+        return False
+    cmd = bp_prepare.export_command(editor, str(uproject), str(folder / "manifest.json"))
+    with open(folder / "export.log", "wb") as log:
+        subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT)
+    return True
 
 
 def select_messages(events, request_id=None, count=1, whole=False):
@@ -674,7 +824,7 @@ def under(path, cwd):
     return [p.lower() for p in Path(rel).parts[:-1]]
 
 
-def render_html(comparisons, title, notes, all_files, review=(), cwd=None, warnings=()):
+def render_html(comparisons, title, notes, all_files, review=(), cwd=None, warnings=(), assets=None):
     base = cwd or os.getcwd()
     files, paths = [], []
     for index, item in enumerate(comparisons):
@@ -708,14 +858,42 @@ def render_html(comparisons, title, notes, all_files, review=(), cwd=None, warni
             f.status = "deleted"
         files.append(f)
         paths.append(path)
+    if assets and assets["entries"]:
+        if assets["exported"]:
+            diffview.attach_blueprints(files, str(assets["folder"]))
+        else:
+            # Listed as binary files, which the page offers a Blueprint diff for.
+            for entry in assets["entries"]:
+                f = diffview.FileDiff(None if entry["status"] == "added" else entry["file"],
+                                      None if entry["status"] == "deleted" else entry["file"])
+                f.status, f.binary = entry["status"], True
+                files.append(f)
     unmatched = diffview.attach_review(files, list(review))
     return diffview.render(files, title, notes, 800, revision_label(paths), unmatched, warnings)
 
 
 def export(comparisons, output, boundary, warnings, selected=(), html_page=False, title="Agent changes",
-           notes=None, all_files=False, review=(), cwd=None):
+           notes=None, all_files=False, review=(), cwd=None, assets=(), uproject=None, run_assets=False, editor=None):
     output.mkdir(parents=True, exist_ok=False)
-    manifest = {"boundary": boundary["id"], "partial": bool(warnings), "warnings": warnings, "comparisons": []}
+    staged = None
+    if assets:
+        uproject = uproject or find_uproject(cwd, *(os.path.dirname(a.get("file") or "") for a in assets))
+        if uproject is None:
+            warnings.append("Unreal assets were saved, but no .uproject was found for them. Pass --project.")
+        else:
+            folder = output / "bp"
+            entries, staging_warnings = stage_assets(assets, folder, uproject)
+            warnings.extend(staging_warnings)
+            exported = False
+            if run_assets and entries:
+                exported = export_assets(folder, uproject, editor)
+                if not exported:
+                    warnings.append("UnrealEditor-Cmd.exe wasn't found, so the assets weren't exported. Pass --editor.")
+            staged = {"folder": folder, "entries": entries, "exported": exported}
+    manifest = {"boundary": boundary["id"], "partial": bool(warnings), "warnings": warnings, "comparisons": [],
+                "assets": [{"package": a["package"], "file": a.get("file"), "before": a["before"], "after": a["after"],
+                            "deleted": bool(a.get("deleted")), "messages": a["messages"]} for a in assets],
+                "assets_exported": bool(staged and staged["exported"])}
     patch, names = [], set()
     for item in comparisons:
         stem, ext = os.path.splitext(os.path.basename(item["path"]))
@@ -738,8 +916,8 @@ def export(comparisons, output, boundary, warnings, selected=(), html_page=False
     (output / "comparisons.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     export_history(selected, output, boundary)
     if html_page:
-        (output / "index.html").write_text(render_html(comparisons, title, notes or {}, all_files, review, cwd, warnings),
-                                           encoding="utf-8")
+        (output / "index.html").write_text(render_html(comparisons, title, notes or {}, all_files, review, cwd, warnings,
+                                                       staged), encoding="utf-8")
     return manifest
 
 
@@ -766,6 +944,10 @@ def main(argv=None):
     ap.add_argument("--all-files", action="store_true", help="show every text file in the page, not only code")
     ap.add_argument("--review", help="smartreview's report (as written, or JSON findings), shown as comments on their lines")
     ap.add_argument("--no-open", action="store_true")
+    ap.add_argument("--project", help="the .uproject for Unreal assets an MCP tool saved (default: found from the files)")
+    ap.add_argument("--export-assets", action="store_true",
+                    help="run the headless Blueprint export over those assets (Windows, 30 to 90 seconds)")
+    ap.add_argument("--editor", help="UnrealEditor-Cmd.exe for --export-assets (default: the launcher install)")
     page = ap.add_mutually_exclusive_group()
     page.add_argument("--html", dest="html", action="store_true")
     page.add_argument("--no-html", dest="html", action="store_false", help="skip the page and open nothing")
@@ -793,10 +975,13 @@ def main(argv=None):
         warnings = list(dict.fromkeys(warnings))
         notes = diffview.load_notes(a.notes) if a.notes else {}
         review = diffview.load_review(a.review) if a.review else []
-        export(comparisons, output, boundary, warnings, selected, a.html, a.title, notes, a.all_files, review,
-               session.cwd)
+        asset_changes = getattr(session, "assets", None)
+        assets = asset_changes.items() if asset_changes else []
+        result = export(comparisons, output, boundary, warnings, selected, a.html, a.title, notes, a.all_files, review,
+                        session.cwd, assets, a.project, a.export_assets, a.editor)
         print(json.dumps({"harness": session.harness, "output": str(output),
                           "messages": [m["id"] for m, _ in selected], "comparisons": len(comparisons),
+                          "assets": len(assets), "assets_exported": result["assets_exported"],
                           "partial": bool(warnings), "warnings": warnings}, indent=2, ensure_ascii=False))
         if a.html and not a.no_open:
             webbrowser.open((output / "index.html").as_uri())
