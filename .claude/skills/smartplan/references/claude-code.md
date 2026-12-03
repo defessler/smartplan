@@ -66,22 +66,23 @@ of the per-invocation read.*
   model line, or `/model` and `/status`. A per-call `model:` above it
   waits on the user's yes. The brief doesn't. A Haiku seat sends no
   `model:` above Haiku at all (`routing.md` Cheap hard floor #6).
-- **`opus` means Opus 5.5 from v2.1.280** on the Anthropic API, Claude
-  Platform on AWS, Bedrock and Google Cloud (Foundry keeps Opus 4.6).
+- **`opus` means Opus 5.5 from v2.1.280** on every provider (Foundry
+  from 2.1.332).
   `default` is Opus 5.5 on every paid plan, Pro included. A subagent's
   `opus` takes the session's own Opus when one is running.
   **Newest version first** (`model-classes.md` § How to edit): keep the
   session on `default` or `opus` and seats on the aliases, which move with
   each release. A full id like `claude-opus-5` freezes one. Where an alias
-  lags (`sonnet` is 4.6 on Platform on AWS, 4.5 on Bedrock, Google Cloud
-  and Foundry, and `haiku` 4.5 off the API), point it at the newest id
+  lags (`sonnet` is 4.6 on Platform on AWS, 4.5 on Bedrock, 5 on Mantle,
+  and `haiku` 4.5 off the API), point it at the newest id
   with `ANTHROPIC_DEFAULT_SONNET_MODEL` or `_OPUS_MODEL`. 2.1.280 is
-  the floor for Opus 5.5. `sonnet` is Sonnet 5.5 on the API from 2.1.284,
+  the floor for Opus 5.5. `sonnet` is Sonnet 5.5 on the API from 2.1.284
+  (Google Cloud and Foundry from 2.1.332),
   `haiku` Haiku 5.5 on the API from 2.1.293 (2026-10-07), Haiku 4.5
   on AWS, Bedrock, Google Cloud and Foundry.
-- **`/fast` is not a cheap tier.** Fast mode runs Opus with faster output,
-  same model (Opus 5.5/5, 4.8 until 2026-11-30, 5.5 the default at
-  $8/$40). It buys latency, never budget. Its header is part of the cache
+- **`/fast` is not a cheap tier.** Fast mode runs the same model faster
+  (Opus 5.5 the default at $8/$40, Opus 5, Fable 5.2 at $16/$80 from
+  2.1.321. Opus 4.8's went 2026-11-30). It buys latency, never budget. Its header is part of the cache
   key. The first enable per conversation re-reads the history uncached at
   fast-mode rates (later toggles keep it). On Sonnet or Haiku it
   switches the session to Opus, which stays after `/fast` goes off.
@@ -137,8 +138,8 @@ of the per-invocation read.*
 ## Opus 5 and 5.5 seats: two gaps that read as model failure
 
 - **Auto mode is miscalibrated.** `tengu_auto_mode_config.severityByModel`
-  ships no `claude-opus-5` or `claude-opus-5-5` entry (#80977, open but
-  stale-labelled, re-read in this box's `.claude.json` 2026-09-22). So it
+  ships no `claude-opus-5` or `claude-opus-5-5` entry (#80977, closed not
+  planned, still absent in 2.1.335 2026-12-03). So it
   falls to a stricter default blocking routine actions 4.8 allowed. Use
   plan mode or allow-rules.
   <!-- claim:cc-automode-missing-opus5-thresholds -->
@@ -190,7 +191,7 @@ a #43869 hit.
 **Check `/tasks` first.** The task list and agent detail dialogs print
 the **model each subagent actually ran at, plus its effort when the seat
 pins one** (for an inheriting seat, which shows none, read
-`$CLAUDE_EFFORT` in its Bash). That is a sharper #43869 oracle than
+`$CLAUDE_EFFORT` in its Bash, true after a fallback from 2.1.333). That is a sharper #43869 oracle than
 `/usage`, which stays a cross-check. A PostToolUse hook on `Agent` logs
 `resolvedModel` (the start model) and, from 2.1.212, `modelsUsed` after a
 mid-run swap: harness resolution per dispatch, blind to the server side.
@@ -203,10 +204,12 @@ array (max 3, turn-scoped, availability-only, never shrinking context at
 compaction) can move a pinned leaf mid-wave while the session model reads
 unchanged. Neither startup nor `/status` shows one. The parent-side error
 text names the model and `modelsUsed` records the swap. Track it like #43869.
+From 2.1.330 the fallback carries into the unpinned leaves and forks
+that leaf starts.
 
 **Partial fixes:** v2.1.211 (resume and follow-up), v2.1.222 (the
-allowlist case) and v2.1.316 (a leaf on a parent leaf's model stays put
-when woken). #43869 stays open, so treat "the cheap tier landed" as
+allowlist case), v2.1.316 (a leaf on a parent leaf's model stays put
+when woken) and v2.1.327 (a resumed leaf keeps its start model). #43869 stays open, so treat "the cheap tier landed" as
 unconfirmed until `/tasks` shows the model (or `/usage` the line).
 
 **Measurement hazard: the safety fallback.** A content-flagged request
@@ -233,7 +236,7 @@ no subagent routing, so the contested levers never enter. It captures most
 of the core rule (strong plans, cheaper implements) with zero routing
 risk, minus the fan-out and the Cheap floor. Before 2.1.325 a seat with
 its own `model:` was moved to the plan-mode model under `opusplan` or
-`haiku`.
+`haiku` (its own leaves and forks until 2.1.330).
 
 ## Caching-aware fan-out
 

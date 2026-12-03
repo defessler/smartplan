@@ -57,8 +57,8 @@ right default on a UE5 gameplay leaf — not the priciest same-goal one.
 successor, at 1.50/7.50, twice 3.8 Flash's promotional price. The seat
 pin moved to it on 2026-11-17, but nothing has run Hydrogen against T34's
 seeded fixture. Copilot retired GPT-5.6 Terra on 2026-11-16. For these
-six categories, use GPT-6.1 Sol as the cross-family verifier until a
-trial clears Hydrogen, on a non-GPT executor. GitHub named Sol Terra's
+six categories, use the newest Sol (GPT-6.2 Sol from 2026-12-03) as the
+cross-family verifier until a trial clears Hydrogen, on a non-GPT executor. GitHub named Sol Terra's
 successor. Sol is
 unmeasured on T42 and T34. Terra caught 13 of 16 on T42. Sol is Pro+ and
 up. On plain Pro the verdict says the tier sat below the floor.

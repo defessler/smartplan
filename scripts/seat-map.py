@@ -85,14 +85,16 @@ ALIASES = {
     "gpt-6-luna": "GPT-6 Luna",
     "gpt-6-sol": "GPT-6 Sol",
     "gpt-6.1-sol": "GPT-6.1 Sol",
+    "gpt-6.2-sol": "GPT-6.2 Sol",
     "gpt-5.6-terra": "GPT-5.6 Terra",
     "terra": "GPT-5.6 Terra",
     "gpt-5.6-sol": "GPT-5.6 Sol",
-    "sol": "GPT-6.1 Sol",
+    "sol": "GPT-6.2 Sol",
     "gpt-5.4": "GPT-5.4",
     "gpt-5.4-mini": "GPT-5.4 mini",
     "gpt-5-mini": "GPT-5 mini",
     "gemini-4-hydrogen": "Gemini 4 Hydrogen",
+    "gemini-4-neon": "Gemini 4 Neon",
     "hydrogen": "Gemini 4 Hydrogen",
     "gemini-3.8-flash": "Gemini 3.8 Flash",
     "gemini-3.6-flash": "Gemini 3.6 Flash",
@@ -103,7 +105,8 @@ ALIASES = {
     "grok-4.6": "Grok 4.6",
     "gpt-5.5": "GPT-5.5",
     "gpt-6-astra": "GPT-6 Astra",
-    "astra": "GPT-6 Astra",
+    "gpt-6.2-astra": "GPT-6.2 Astra",
+    "astra": "GPT-6.2 Astra",
 }
 
 PRICE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)")

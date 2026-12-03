@@ -104,11 +104,11 @@ Files reviewed: <n>
 Findings: BREAKING <n> · PRACTICE <n> · CONVENTION <n>
 
 BREAKING — blocks the merge
-  - <file>:<line> — <category> — <the failure, concretely> → <fix applied | proposed>
+  - <where> — <category> — <the failure, concretely> → <fix applied | proposed>
 PRACTICE
-  - <file>:<line> — <what's wrong> → <fix applied | proposed>
+  - <where> — <what's wrong> → <fix applied | proposed>
 CONVENTION
-  - <file>:<line> — <rule #> — <what was wrong> → <fix applied | proposed>
+  - <where> — <rule #> — <what was wrong> → <fix applied | proposed>
 
 Checklist: <n> items (PASS <n> · FAIL <n> · N/A <n>)
 Categories swept, clean: <breaking categories that produced nothing, or "none">
@@ -117,6 +117,9 @@ Ambiguous / flagged: <rule # or category> — <why unsure> (asked, did not guess
 
 An empty category prints its heading and `none`. Silence reads as "not
 looked at."
+
+`<where>` is `<file>:<line>`. An asset has no lines, so it's
+`<asset> · <graph> · <node>`, as the standards doc says.
 
 With the shipped doc, the `Standards:` line reads
 `cpp-review-standards.md · Engine: vanilla` (or `custom` / `unreal`)
@@ -164,6 +167,8 @@ human-facing floor.
   Name the input or path that triggers the failure. A reviewer asked for
   bugs finds some even in sound code (`check.md` § Review / audit output),
   so an unreproducible suspicion goes under Ambiguous.
+- **Read-only.** A review builds, saves and syncs nothing unless asked.
+  Report a build only if one ran here.
 - **Respect the standards doc's enforcement tags.** Rows it marks as
   externally enforced (engine-, build-, or toolchain-mandated, the C++
   doc's **[U]**) aren't house style to adapt. Change only project-choice

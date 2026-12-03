@@ -20,10 +20,10 @@ whatever your billing date. Four things drive the bill:
   Haiku 4.5 is half that. GPT-6 Luna, GA on every paid plan since
   2026-09-22, is the cheapest Copilot-dispatchable model on every axis at
   $0.10/$0.50. Haiku 5.5 (GA 2026-10-07) matches that on prompts to 100K
-  tokens and scores far higher. Stable CLI 1.0.94 and later list it. It backs Luna on the Cheap implementer seat (T46). GPT-5.6 Luna is $0.20/$1.20. GPT-5 mini left Copilot on 2026-10-19. Pro+ and up add GPT-6 Sol and GPT-6.1 Sol at Sonnet's
-  price and Opus 5.5 at $4/$20. Opus 5 and Opus 4.8 are $5/$25. Fable 5 (legacy since
-  2026-09-07), Fable 5.1, Opus 4.8 fast mode, and GPT-6 Astra's lower tier
-  are $10/$50. Fable 5.2 (GA 2026-11-09) is $8/$40. Anthropic removes Opus 4.8 fast mode on 2026-11-30. Requests then error rather than fall back. Astra tops out at $20/$75 past 272K tokens.
+  tokens and scores far higher. Stable CLI 1.0.94 and later list it. It backs Luna on the Cheap implementer seat (T46). GPT-5.6 Luna is $0.20/$1.20. GPT-5 mini left Copilot on 2026-10-19. Pro+ and up add GPT-6 Sol, GPT-6.1 Sol and GPT-6.2 Sol at Sonnet's
+  price and Opus 5.5 at $4/$20. Opus 4.8 is $5/$25 for annual subscribers. Fable 5 (legacy since
+  2026-09-07), Fable 5.1 and GPT-6 Astra's lower tier
+  are $10/$50. Fable 5.2 (GA 2026-11-09) and GPT-6.2 Astra (GA 2026-11-17) are $8/$40. Copilot retired Opus 4.8 fast mode on 2026-11-30. GPT-6 Astra tops out at $20/$75 past 272K tokens.
 - How much context - the trap. The whole context is re-read every turn at
   the cache-read rate (~$0.2/M on Sonnet). A big one is paid *per turn*.
 - How many turns - each extra round re-bills that context.
@@ -52,8 +52,9 @@ avoid the accidents below.
      scores it 29.5 against GPT-5.6 Luna's 25.0 and Sonnet 5's 28.1, at
      about $0.02 a task against Sonnet 5's $1.00. We haven't trialed it
      yet. A Pro+ probe served it on CLI 1.0.83.
-   - When a fix fails twice, move up to the Mid seat: GPT-6.1 Sol on Pro+
-     and up (CLI 1.0.90 or later), Sonnet 5.5 otherwise. Sonnet 5.5 shipped
+   - When a fix fails twice, move up to the Mid seat: GPT-6.2 Sol on Pro+
+     and up (GPT-6.1 Sol where a build doesn't serve it), Sonnet 5.5
+     otherwise. Sonnet 5.5 shipped
      on 2026-09-28 at Sonnet 5's price. AA scores it 40.7 at medium, for
      about $0.59 a task.
    - One older cheap model is worth an A/B trial while it lasts. GPT-5
@@ -63,7 +64,7 @@ avoid the accidents below.
      single hardest decision.
 3. **Turn on Auto for a [discount on paid plans](https://docs.github.com/en/copilot/concepts/models/auto-model-selection).**
    In the CLI, VS Code and the app, Auto now shows as Copilot Fusion: 30% off
-   model costs on paid plans through 2026-11-30 (Fusion Standard on Pro, High
+   model costs on paid plans through 2026-12-31 (Fusion Standard on Pro, High
    and Max on Pro+ and up). The 10% Auto discount now applies in Chat and
    cloud agent only.
    Auto picks a model per request by task complexity. Since 2026-09-14
@@ -102,9 +103,11 @@ avoid the accidents below.
 ## Budget Killers (the Anti-Patterns)
 
 Skip any lever above and it costs you. Auto adds one more trap. On Pro+
-and up it can send a hard prompt to Opus 5.5, Opus 5, Opus 4.8, or
-GPT-6 Astra. All of them are priced well above the session model. GPT-6 Sol and GPT-6
-Luna joined Auto's pool too (read 2026-10-20).
+and up it can send a hard prompt to Opus 5.5, GPT-6 Astra or GPT-6.2
+Astra. All of them are priced well above the session model. Opus 5 and
+Opus 4.8 left the pool on 2026-11-16. GPT-6 Sol and GPT-6
+Luna joined Auto's pool on the 2026-10-20 read, and GPT-6.2 Sol on
+2026-11-17.
 Stable CLI 1.0.89 (2026-09-28) lists GPT-6 Sol and GPT-6 Luna in its
 model picker and names `claude-opus-5.5`. Prereleases 1.0.89-1 and 1.0.89-0
 carried them first. Stable 1.0.90 (2026-09-30) adds GPT-6.1 Sol and also

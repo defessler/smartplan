@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""bp_prepare: find changed Unreal assets, fetch their old revisions, and write
-the manifest bp_export.py reads. Python stdlib only.
+"""bp_prepare: find changed Unreal assets, fetch their old revisions, and read
+both sides for diffview.py. Python stdlib only.
 
   python bp_prepare.py --project Game.uproject --out work/bp            # git
   python bp_prepare.py --project Game.uproject --out work/bp --p4 [-c CL]
   python bp_prepare.py --project Game.uproject --out work/bp --p4 -c CL --shelved
-  python bp_prepare.py ... --run        # also runs the headless export (Windows only)
+  python bp_prepare.py ... --reader editor [--run]   # the headless editor export instead
 
+By default bp_read.py reads each revision straight from its file, so no
+editor runs. --reader editor writes the manifest bp_export.py reads and prints
+the headless UnrealEditor-Cmd command that runs it, or runs it with --run
+(Windows only). That's the fallback for an asset bp_read.py can't read.
 Old revisions come from HEAD (git, Git LFS pointers are smudged) or #have (p4).
 A shelved changelist has nothing opened, so both sides come from the server:
 the revision each file was shelved against, and the shelved file itself
@@ -161,7 +165,7 @@ def export_command(editor, uproject, manifest):
             '-unattended -nop4 -nosplash -NullRHI -stdout')
 
 
-def prepare_assets():
+def prepare_assets(argv=None):
     ap = argparse.ArgumentParser(description='Prepare old/new Blueprint exports for diffview.')
     ap.add_argument('--project', required=True, help='path to the .uproject')
     ap.add_argument('--out', required=True, help='scratch folder for the export')
@@ -169,9 +173,12 @@ def prepare_assets():
     ap.add_argument('-c', '--changelist', help='p4 changelist to limit to')
     ap.add_argument('--shelved', action='store_true',
                     help='read the changelist from its shelf (automatic when -c names one with nothing opened)')
-    ap.add_argument('--editor', help='UnrealEditor-Cmd.exe (default: launcher install for the project)')
-    ap.add_argument('--run', action='store_true', help='run the headless export after preparing')
-    a = ap.parse_args()
+    ap.add_argument('--reader', choices=('file', 'editor'), default='file',
+                    help='file (default): read the assets from their files, no editor. '
+                         'editor: export them in a headless editor with bp_export.py')
+    ap.add_argument('--editor', help='UnrealEditor-Cmd.exe for --reader editor (default: launcher install for the project)')
+    ap.add_argument('--run', action='store_true', help='with --reader editor, run the headless export after preparing')
+    a = ap.parse_args(argv)
 
     uproject = os.path.abspath(a.project)
     root, out = os.path.dirname(uproject), os.path.abspath(a.out)
@@ -193,8 +200,13 @@ def prepare_assets():
             continue
         flat = pkg.strip('/').replace('/', '.')
         ext = os.path.splitext(rel)[1]
+        # base and current say which revision each side is, so a review can
+        # show its diff is against the exact base: HEAD or a p4 spec, and the
+        # workspace file or a shelved revision.
         entry = {'file': rel, 'package': pkg, 'flat': flat, 'status': status,
-                 'new': status != 'deleted', 'old_file': None}
+                 'new': status != 'deleted', 'old_file': None,
+                 'base': None if status == 'added' else (old_spec or 'HEAD'),
+                 'current': None if status == 'deleted' else (new_spec or 'workspace file')}
         if status != 'added':
             dst = os.path.join(src, flat + ext)
             if old_spec:
@@ -212,13 +224,25 @@ def prepare_assets():
     man = os.path.join(out, 'manifest.json')
     with open(man, 'w', encoding='utf-8') as fh:
         json.dump({'out': out, 'project': uproject, 'assets': assets, 'skipped': skipped}, fh, indent=1)
-    editor = a.editor or find_editor(uproject)
-    cmd = export_command(editor, uproject, man)
     where = f' from the shelf of changelist {a.changelist}' if shelved else ''
-    print(f'{man}: {len(assets)} assets to export{where}, {len(skipped)} skipped '
+    print(f'{man}: {len(assets)} assets to read{where}, {len(skipped)} skipped '
           '(levels, outside Content, or not in the client view)')
     if not assets:
         return
+    if a.reader == 'file':
+        if a.run or a.editor:
+            print('Note: --run and --editor apply to --reader editor only. Reading the files instead, no editor.')
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import bp_read  # noqa: E402, the same folder
+        results = bp_read.read_manifest(man)
+        for pkg, side, meta in results:
+            print(bp_read.summary_line(pkg, side, meta))
+        if any(m['status'] in ('export_failed', 'load_failed') for _, _, m in results):
+            print('Some revisions could not be read from their files. '
+                  'Rerun with --reader editor --run to export them in the editor.')
+        return
+    editor = a.editor or find_editor(uproject)
+    cmd = export_command(editor, uproject, man)
     if a.run:
         if not editor:
             sys.exit('UnrealEditor-Cmd.exe not found. Pass --editor.')
@@ -229,9 +253,9 @@ def prepare_assets():
         print('Run: ' + cmd)
 
 
-def main():
+def main(argv=None):
     try:
-        prepare_assets()
+        prepare_assets(argv)
     except RuntimeError as e:  # a failed p4 or git call names its command and stderr
         sys.exit(str(e))
 

@@ -21,8 +21,9 @@ reported, and the run exits 2 (partial) instead of 0.
 
 Unreal assets an MCP tool saved (Aethyr lists them as saved_packages in each
 result, with the hash and path of the file before and after) are staged for a
-Blueprint diff in <output>/bp, checked against their hashes. --export-assets
-runs the headless export there and puts the graph diff on the page.
+Blueprint diff in <output>/bp, checked against their hashes, and bp_read.py
+reads them there with no editor, which puts the graph diff on the page.
+--reader editor --export-assets runs the headless editor export instead.
 """
 import argparse
 import difflib
@@ -663,6 +664,24 @@ def stage_assets(assets, folder, uproject):
     return entries, warnings
 
 
+def read_assets(folder):
+    """Read the staged assets from their files with bp_read.py, no editor.
+    Returns (whether any revision was read, a warning per revision that
+    wasn't or that holds objects read only as a hash)."""
+    import bp_read  # noqa: E402, the same folder
+    warnings, read = [], False
+    for pkg, side, meta in bp_read.read_manifest(str(folder / "manifest.json")):
+        if meta["status"] in ("export_failed", "load_failed"):
+            warnings.append(f"{bp_read.summary_line(pkg, side, meta)} The editor can export it instead: "
+                            "--reader editor --export-assets.")
+            continue
+        read = read or meta["status"] == "ok"
+        if meta.get("unread_count"):
+            warnings.append(f"{bp_read.summary_line(pkg, side, meta)}. A change inside those objects shows "
+                            "only as a changed SmartDiffUnread hash.")
+    return read, warnings
+
+
 def export_assets(folder, uproject, editor=None):
     """Run bp_export.py in a headless editor over the staged manifest. True when
     the editor ran, whatever it managed to export (export.log has the detail)."""
@@ -873,7 +892,8 @@ def render_html(comparisons, title, notes, all_files, review=(), cwd=None, warni
 
 
 def export(comparisons, output, boundary, warnings, selected=(), html_page=False, title="Agent changes",
-           notes=None, all_files=False, review=(), cwd=None, assets=(), uproject=None, run_assets=False, editor=None):
+           notes=None, all_files=False, review=(), cwd=None, assets=(), uproject=None, run_assets=False, editor=None,
+           reader="file"):
     output.mkdir(parents=True, exist_ok=False)
     staged = None
     if assets:
@@ -884,16 +904,24 @@ def export(comparisons, output, boundary, warnings, selected=(), html_page=False
             folder = output / "bp"
             entries, staging_warnings = stage_assets(assets, folder, uproject)
             warnings.extend(staging_warnings)
-            exported = False
-            if run_assets and entries:
+            exported = any_read = False
+            if entries and reader == "file":
+                if run_assets:
+                    print("trail: --export-assets runs the editor with --reader editor only. "
+                          "Reading the assets from their files instead.", file=sys.stderr)
+                any_read, read_warnings = read_assets(folder)
+                warnings.extend(read_warnings)
+                exported = True  # the page shows each asset's diff, or why it isn't compared
+            elif run_assets and entries:
                 exported = export_assets(folder, uproject, editor)
                 if not exported:
                     warnings.append("UnrealEditor-Cmd.exe wasn't found, so the assets weren't exported. Pass --editor.")
-            staged = {"folder": folder, "entries": entries, "exported": exported}
+                any_read = exported
+            staged = {"folder": folder, "entries": entries, "exported": exported, "read": any_read}
     manifest = {"boundary": boundary["id"], "partial": bool(warnings), "warnings": warnings, "comparisons": [],
                 "assets": [{"package": a["package"], "file": a.get("file"), "before": a["before"], "after": a["after"],
                             "deleted": bool(a.get("deleted")), "messages": a["messages"]} for a in assets],
-                "assets_exported": bool(staged and staged["exported"])}
+                "assets_exported": bool(staged and staged["read"])}
     patch, names = [], set()
     for item in comparisons:
         stem, ext = os.path.splitext(os.path.basename(item["path"]))
@@ -945,8 +973,11 @@ def main(argv=None):
     ap.add_argument("--review", help="smartreview's report (as written, or JSON findings), shown as comments on their lines")
     ap.add_argument("--no-open", action="store_true")
     ap.add_argument("--project", help="the .uproject for Unreal assets an MCP tool saved (default: found from the files)")
+    ap.add_argument("--reader", choices=("file", "editor"), default="file",
+                    help="file (default): read those assets from their files, no editor. "
+                         "editor: leave them for --export-assets")
     ap.add_argument("--export-assets", action="store_true",
-                    help="run the headless Blueprint export over those assets (Windows, 30 to 90 seconds)")
+                    help="with --reader editor, run the headless Blueprint export (Windows, 30 to 90 seconds)")
     ap.add_argument("--editor", help="UnrealEditor-Cmd.exe for --export-assets (default: the launcher install)")
     page = ap.add_mutually_exclusive_group()
     page.add_argument("--html", dest="html", action="store_true")
@@ -978,7 +1009,7 @@ def main(argv=None):
         asset_changes = getattr(session, "assets", None)
         assets = asset_changes.items() if asset_changes else []
         result = export(comparisons, output, boundary, warnings, selected, a.html, a.title, notes, a.all_files, review,
-                        session.cwd, assets, a.project, a.export_assets, a.editor)
+                        session.cwd, assets, a.project, a.export_assets, a.editor, a.reader)
         print(json.dumps({"harness": session.harness, "output": str(output),
                           "messages": [m["id"] for m, _ in selected], "comparisons": len(comparisons),
                           "assets": len(assets), "assets_exported": result["assets_exported"],

@@ -427,7 +427,7 @@ pruning protects instructions by its own design — same verdict.)
 - **OpenAI seats cache on the same write shape, with a longer life**
   (OpenAI prompt-caching guide, read 2026-09-29). From GPT-5.6 on, GPT-6
   included, a cache write costs 1.25× uncached input and a read 0.1×
-  (0.05× on GPT-6.1 Sol and GPT-6.1 Terra).
+  (0.05× on GPT-6.1 Sol, GPT-6.1 Terra and both GPT-6.2 models).
   Earlier OpenAI models carry no write charge. A cached prefix stays
   eligible at least 30 minutes after its latest write or reuse. Thirty
   minutes is the default. The Responses API also offers a 12-hour
@@ -437,7 +437,7 @@ pruning protects instructions by its own design — same verdict.)
   implicit breakpoint takes one of the four. GitHub's own price table
   charges the cache write on Anthropic models and on GPT-5.6 and later
   only. So the stagger arithmetic above now holds for every GPT slug on
-  the Copilot seats (GPT-6.1 Sol, GPT-6 Luna, GPT-5.6 Luna). N simultaneous same-prefix
+  the Copilot seats (GPT-6.2 Sol, GPT-6.2 Astra, GPT-6 Luna). N simultaneous same-prefix
   dispatches all pay the cold write. Cached state lives on individual
   machines. Traffic above 15 requests per minute can overflow to other
   machines. So a wide same-prefix wave on an OpenAI seat can miss even
@@ -771,8 +771,8 @@ cache on an older, cheaper one:
 | Floor | Models |
 | --- | --- |
 | 512 | Fable 5.2, Mythos 5.2, Fable 5.1, Mythos 5.1, Opus 5.5, Opus 5, Sonnet 5.5, Haiku 5.5, Fable 5, Mythos 5 |
-| 1,024 | Opus 4.8, Sonnet 5, Sonnet 4.6, Sonnet 4.5, Opus 4.1, Opus 4, Sonnet 4 |
-| 2,048 | Opus 4.7, Mythos Preview, Haiku 3.5 (retired, except on Bedrock and Google Cloud) |
+| 1,024 | Opus 4.8, Sonnet 5, Sonnet 4.6, Opus 4.1, Opus 4, Sonnet 4 |
+| 2,048 | Opus 4.7, Mythos Preview |
 | 4,096 | Opus 4.6, Opus 4.5, **Haiku 4.5** |
 
 Below the floor nothing caches and **no error comes back**. Prove a miss by

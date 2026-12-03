@@ -18,7 +18,7 @@ network requests.
 
 ```
 - [ ] 1. Diff captured to <work>/session.diff
-- [ ] 2. Blueprints exported (only if the change set touches .uasset)
+- [ ] 2. Blueprints read (only if the change set touches .uasset)
 - [ ] 3. Notes written to <work>/notes.json
 - [ ] 4. Rendered
 - [ ] 5. Reported path and totals
@@ -36,22 +36,21 @@ network requests.
    - Perforce, a shelved changelist:
      `p4 describe -S -du5 <CL> > <work>/session.diff`
 
-2. **Export Blueprints** when any `.uasset` changed:
-   `python <this skill dir>/scripts/bp_prepare.py --project <Game.uproject> --out <work>/bp --run`
+2. **Read Blueprints** when any `.uasset` changed:
+   `python <this skill dir>/scripts/bp_prepare.py --project <Game.uproject> --out <work>/bp`
    Add `--p4` (and `-c <CL>`) for Perforce, and `--shelved` for a
-   shelved CL (automatic when the CL has nothing opened). `--run` is
-   Windows-only. Elsewhere, run the command the script prints. It lists
+   shelved CL (automatic when the CL has nothing opened). It lists
    changed assets, pulls each old revision (git `HEAD`, smudging Git LFS
-   pointers, p4 `#have`, or the revision a shelf was based on), then runs `scripts/bp_export.py` in a headless
-   `UnrealEditor-Cmd` to dump both revisions as T3D text. Expect 30 to 90
-   seconds. It needs the engine the `.uproject` names (launcher install,
-   or pass `--editor`) and a C++ project's editor binaries built. Read
-   `<work>/bp/export.log` when an asset isn't compared.
-   - The old revision (and a shelved new one) is staged under
-     `Content/__SmartDiffOld/` while it loads (the engine won't load a
-     package outside a content root), then removed. Close the editor
-     first so it doesn't pick up the staged copy. If the run is killed,
-     delete that folder.
+   pointers, p4 `#have`, or the revision a shelf was based on), then
+   `scripts/bp_read.py` reads both revisions from their files as T3D
+   text. No editor runs, and it takes seconds.
+   - A revision it can't read prints a line and isn't compared.
+     `--reader editor --run` exports it with `scripts/bp_export.py` in a
+     headless `UnrealEditor-Cmd` instead (Windows, 30 to 90 seconds, the
+     engine the `.uproject` names or `--editor`). That stages the old
+     revision under `Content/__SmartDiffOld/`, so close the editor first.
+     If the run is killed, delete that folder. Its log is
+     `<work>/bp/export.log`.
    - Don't text-diff the T3D exports yourself. They're megabytes of
      path noise. Step 4's `--blueprints` reads them.
    - Levels (`.umap`) are skipped. Materials, Sound Cues and other graph
@@ -64,7 +63,8 @@ network requests.
 
 4. **Render**:
    `python <this skill dir>/scripts/diffview.py <work>/session.diff --notes <work>/notes.json --title "<short change-set title>" -o <work>/session-diff.html`
-   Add `--blueprints <work>/bp` when step 2 ran, and
+   Add `--blueprints <work>/bp` when step 2 ran (`--evidence <json>`
+   also writes each asset change with its graph and node), and
    `--review <report>` to show smartreview's findings on their lines.
 
 5. **Report** the output path and the totals the script prints, assets
@@ -89,8 +89,8 @@ reporting. Scope flags, evidence and outputs:
 `references/trail.md`.
 
 When the report's `assets` is above 0, an MCP tool (Aethyr) saved
-Unreal assets in the range. Add `--export-assets` for their Blueprint
-diff, and close the editor first, as in step 2.
+Unreal assets in the range. Their Blueprint diff is on the page, read
+from the files as in step 2.
 
 ## What the Blueprint diff shows
 

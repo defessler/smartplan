@@ -29,14 +29,14 @@ rules, and smartplan's fit differs sharply across them:
 
 | Target | Can it carry smartplan? | Why |
 | --- | --- | --- |
-| **Declarative agent** (M365 Copilot) | **Maybe, preview** | 8,000-char base instructions, one inline string, no frontier-model pick. Custom skills add SKILL.md and progressive disclosure, Frontier Preview only |
+| **Declarative agent** (M365 Copilot) | **Maybe** | 8,000-char base instructions, one inline string, no frontier-model pick. Custom skills add SKILL.md and progressive disclosure, no longer marked preview |
 | **Copilot Studio — Microsoft Copilot harness** | **Yes, partially** | Ships a real `SKILL.md` Skills feature and a per-agent model picker |
 | **Copilot Studio — standard harness** | Policy only, no skills | Has model choice and a `reason` escalation keyword, but its "Skills" is a different, legacy feature |
 | **Copilot Cowork** | **Maybe — documented, unprobed** | Microsoft documents `atk import openplugin` converting Claude plugin packages with skills copied verbatim, `references/` and `scripts/` included (2026-09-21) |
 
 So the honest shape is **a mapping doc plus a narrow export for the GitHub
 Copilot harness.** The *declarative-agent* path was closed by structure. It
-reopens only through the custom-skills preview below.
+reopens only through custom skills below.
 
 **But "M365 is closed to this family" is now too strong.** Microsoft's Cowork
 customization page documents a fourth path: "If your file is a Claude or other
@@ -101,8 +101,8 @@ expansion and governance bypass, closing with *"the platform makes no
 guarantee they will be honored as agent instructions."*
 This family needs a `references/` tree loaded on demand. A declarative
 agent has one 8,000-character string and no way to defer anything. `flow.md`
-alone is about 20KB. Custom skills (preview, Frontier
-Preview tenants, ms.date 2026-09-03) close that half: a `SKILL.md` directory
+alone is about 20KB. Custom skills (no longer marked preview,
+ms.date 2026-11-18) close that half: a `SKILL.md` directory
 with progressive disclosure, 8 per agent, 20,000 characters each, folders
 three deep.
 <!-- claim:m365-da-custom-skills-preview -->
@@ -236,20 +236,19 @@ to test on upload, not a fact.
   harness." A doc that says "Copilot Studio exposes a dropdown at Overview →
   Model" is wrong for one of the three harnesses. Qualify it.
 
-Published availability ("Model availability and controls (Microsoft
-Copilot)", ms.date 2026-11-16, read 2026-11-17) lists 22 models: **Claude
+Published availability ("Model availability in Copilot Studio (Microsoft
+Copilot)", ms.date 2026-11-18, read 2026-12-03) lists 21 models: **Claude
 Opus 5.5, Opus 5 and Opus 4.8**, **Claude Fable 5.2, 5.1 and 5**, Claude
-Sonnet 5.5, Sonnet 5 and Sonnet 4.6, Haiku 5.5, GPT-6 Astra, GPT-6 Sol,
-GPT-6.1 Sol, GPT-6.1 Terra, GPT-5.6 Terra, GPT-6 Luna and Grok 4.6 (all
-GA), Mistral Large 4 (Preview), GPT-5.6 Sol, GPT-5.6 Luna and GPT-5 Chat
-(still marked retiring 2026-11-12 to GPT-6.1 Sol or GPT-6 Luna), and
-Mistral Medium 3.5 (Experimental). It still lists the three models
-GitHub's Copilot dropped on 2026-11-16. GPT-5.5 Chat retired
-2026-10-31. EU/EFTA tenants with cross-region data movement off keep GPT-5
-Chat to 2026-11-30. By region (read 2026-10-13),
-both Fables and Sonnet 5 skip Australia and Saudi Arabia, and in the US
-column all three read "GA (early access environment)". A standard-release
-US tenant lacks all three. The standard harness keeps its own table
+Sonnet 5.5, Sonnet 5 and Sonnet 4.6, Haiku 5.5, GPT-6.2 Sol and Astra,
+GPT-6 Astra, GPT-6 Sol, GPT-6.1 Sol, GPT-6.1 Terra, GPT-5.6 Terra, GPT-6
+Luna and Grok 4.6 (all GA), Mistral Large 4 (Preview) and Mistral Medium
+3.5 (Experimental, early-access Europe only, though it retired 2026-11-30). Microsoft retires Opus 4.8,
+Opus 5, Sonnet 4.6 and Sonnet 5 there on 2027-02-15, for Opus 5.5 and
+Sonnet 5.5. GPT-5.6 Sol, GPT-5.6 Luna and GPT-5 Chat retired 2026-11-12.
+The page dropped its by-region table. On the 2026-10-13 read both Fables
+and Sonnet 5 skipped Australia and Saudi Arabia, and in the US column all
+three read "GA (early access environment)". A standard-release US tenant
+lacked all three. The standard harness keeps its own table
 (ms.date 2026-09-18), where GPT-5.5 Chat is default and Claude stops at Opus
 4.7. Opus 4.6, GPT-4.1 and Grok 4.1 Fast live there too. A policy-only port
 there gets an older Claude ladder.

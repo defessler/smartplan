@@ -162,7 +162,9 @@ honest, and honesty is the band's only value.
 
 1. **Compile-caught is never BREAKING.** If the next build rejects it, no
    reviewer ever sees it. A3's `.generated.h` clause, B1's Unreal letter,
-   and K4's `try`/`catch` clause all stay below the line on this.
+   and K4's `try`/`catch` clause all stay below the line on this. The
+   review itself builds nothing, so it says "won't compile (not built)"
+   and leaves the report's `Build:` line at `not run`.
 2. **Delegated is never BREAKING.** A row that hands its failure to another
    row doesn't also carry that severity. L3 and I3 hand GC coverage to C4,
    and F3 hands the base null deref to F1.
@@ -189,20 +191,27 @@ the review. It adds steps. It replaces none.
    instructions state wins. A `Conflicts:` line goes under Ambiguous.
 2. **Gather what Unreal breaks in**, even when the diff doesn't name it:
    the module's `*.Build.cs`, `Config/DefaultEngine.ini` (its
-   `[CoreRedirects]`), and the `.uproject` or `.uplugin`.
+   `[CoreRedirects]`), and the `.uproject` or `.uplugin`. Run
+   `python <smartreview dir>/scripts/ue_context.py --out <work>/ctx --p4 -c <CL>` (git:
+   leave out `--p4 -c <CL>`) and read `<work>/ctx/context.md` first. It
+   gathers all of that, plus the callers of each changed function, the
+   checklist each file takes, and the Blueprint diff step 4 needs. A
+   shelved changelist works from any workspace. Its gaps go under
+   Ambiguous. Its function and caller lists are pattern matches, so read
+   each one before you file on it.
 3. **Check deprecations against the engine, not memory.** Before filing
    an API as deprecated or renamed, grep the `Engine headers:` folder the
    probe printed for the symbol and a `UE_DEPRECATED(` near it, and quote
    the version and message. No headers for that version → the claim goes
    under Ambiguous. The [U] rows were checked against Epic's UE 5.8
    standard. On a newer engine, say so on the Standards line.
-4. **Blueprints are code.** A `.uasset` or `.umap` in the change set goes
-   through smartdiff (`diffview.py --blueprints <export folder>`, or
-   `bp_prepare.py` first when the brief allows running the editor).
-   Otherwise list each asset under Ambiguous as not reviewed. In the
-   semantic diff, look for a removed or renamed variable, function or event
-   other Blueprints or C++ call, a changed default on a replicated
-   variable, Tick switched on, and a hard reference to a heavy asset.
+4. **Blueprints are code, with their own checklist.** A `.uasset` takes
+   [`blueprint-review-standards.md`](blueprint-review-standards.md), not
+   this doc's rows. It reads the semantic diff step 2's pack made (smartdiff,
+   no editor, exact base) and cites each finding as
+   `<asset> · <graph> · <node>`, marked observed or not verified. A level,
+   or an asset the pack couldn't compare, goes under Ambiguous as not
+   reviewed.
 5. **Sweep these classes by name** in the breaking hunt, from the [U] rows:
    GC can't see a `UObject` member · a delegate, timer or async callback
    outlives its object · `GetWorld()` or an owner read unchecked in a
@@ -213,9 +222,10 @@ the review. It adds steps. It replaces none.
    editor-only code in a runtime module, a missing `Build.cs` dependency ·
    a side effect inside `check()`, gone in Shipping · a synchronous load
    or world scan on a gameplay path.
-6. **Report** adds two lines under `Files reviewed:`:
-   `Engine: UE <version> (<probe>)` and
-   `Blueprint assets: <n> reviewed, <n> not reviewed`.
+6. **Report** adds three lines under `Files reviewed:`:
+   `Engine: UE <version> (<probe>)`,
+   `Blueprint assets: <n> reviewed, <n> not reviewed`, and
+   `Build: not run`, or the command that ran and its result.
 
 ## Per-file checklist
 
@@ -447,6 +457,12 @@ a BREAKING row names the input or path that triggers the failure. On top:
   against Epic's UE 5.8 coding standard. UE 5.9 is current at time of
   writing, and Epic's pages couldn't be read from here on 2026-11-17, so a
   5.9 re-check is open.
+- **A review reads, and builds nothing.** Don't build, compile, cook,
+  sync, resolve, start the editor or save an asset as part of a review
+  unless the user asks. Report compile or build status only when a build
+  actually ran here: the `Build:` line names its command and result, or
+  says `not run`. The rule in full, with the tools that keep to it:
+  `blueprint-review-standards.md` § A review reads, and builds nothing.
 - **Don't change [U] rules to taste.** They're engine- or build-enforced.
   Overriding them breaks compilation or the reflection system. Adapt [P]
   rows to house style instead.

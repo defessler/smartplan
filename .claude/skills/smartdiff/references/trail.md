@@ -87,14 +87,16 @@ Unreal project and the system temp folder elsewhere:
 - `prompts.md` (the human messages in scope) and `transcript.md`
   (replies and tool calls, private reasoning left out)
 - `index.html`, the same page `diffview.py` renders
-- `bp/`, when an MCP tool saved Unreal assets: `manifest.json` and both
-  sides of each asset, ready for `bp_export.py`. `--export-assets` runs
-  that export in a headless editor (Windows, 30 to 90 seconds, the same
-  as step 2 of the main procedure) and puts the Blueprint diff on the
-  page. Without it the page lists the assets as binary files. `--project`
-  names the `.uproject` when it can't be found from the files, and
-  `--editor` names `UnrealEditor-Cmd.exe`. Levels are listed but not
-  exported
+- `bp/`, when an MCP tool saved Unreal assets: `manifest.json`, both
+  sides of each asset, and what `bp_read.py` read from them, which puts
+  the Blueprint diff on the page with no editor. A revision it can't
+  read is a warning, and the run exits 2. `--reader editor` leaves the
+  assets for `bp_export.py` instead, and `--export-assets` then runs it
+  in a headless editor (Windows, 30 to 90 seconds, as in step 2 of the
+  main procedure). Without `--export-assets` the page lists them as
+  binary files. `--project` names the `.uproject` when it can't be found
+  from the files, and `--editor` names `UnrealEditor-Cmd.exe`. Levels
+  are listed but not read
 
 The page lists source files only. `--all-files` adds docs and data.
 `--notes` takes the same JSON as the main procedure, and `--review`

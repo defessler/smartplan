@@ -39,8 +39,8 @@ to `balanced` wherever every leaf should keep its model verify.
 On Claude Code the default is **max-quality**, by the author's choice.
 A subscription carries no per-token bill inside plan limits. Its
 five-hour and weekly windows are a meter of their own, though. Fast mode
-draws usage credits at $8/$40 per MTok on Opus 5.5 ($10/$50 on Opus 5 and
-4.8), and a Fable-class seat can draw them
+draws usage credits at $8/$40 per MTok on Opus 5.5 ($10/$50 on Opus 5,
+$16/$80 on Fable 5.2), and a Fable-class seat can draw them
 too, depending on plan and seat tier — so max-quality's extras (Opus
 planner, one-strike escalation, 3-verifier panel) spend real headroom.
 The 2026-09-07 cost audit measured budget at parity and proposed it on

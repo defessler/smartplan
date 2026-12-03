@@ -441,14 +441,14 @@ def graph_model(objs, gkey):
                 continue
             pins[unq(p.get('PinName', '?'))] = p
         model[nid] = {'title': node_title(o), 'cls': o['cls'], 'props': o['props'], 'pins': pins,
-                      'pos': (o['props'].get('NodePosX'), o['props'].get('NodePosY'))}
+                      'pos': (o['props'].get('NodePosX'), o['props'].get('NodePosY')), 'name': o['name']}
     for o in nodes.values():
         nid = o['props'].get('NodeGuid', o['name'])
         for p in o['pins']:
             if p.get('Direction') != '"EGPD_Output"' and p.get('Direction') != 'EGPD_Output':
                 continue
             for link in split_top(p.get('LinkedTo', '()').strip('()')):
-                parts = link.split()
+                parts = link.strip().rsplit(None, 1)  # a Control Rig node's name has spaces, a pin id never does
                 if len(parts) != 2 or parts[0] not in by_name:
                     continue
                 tgt = by_name[parts[0]]
@@ -506,10 +506,11 @@ def material_model(objs):
     model, edges, wired_out = {}, set(), {}
     ids = {name: o['props']['MaterialExpressionGuid'] for name, o in exprs.items()}
     out_pin = lambda i: 'Out' if i == 0 else f'Out {i}'
-    def add(nid, title, cls, pos, inputs, props):
+    def add(nid, title, cls, pos, inputs, props, name=None):
         # Only wired inputs are saved, so a pin here is a wire, never a setting of its own.
         pins = {pn: {'PinName': pn, 'Direction': ''} for pn in inputs}
-        model[nid] = {'title': title, 'cls': cls, 'props': props, 'pins': pins, 'pos': pos, 'wire_pins': True}
+        model[nid] = {'title': title, 'cls': cls, 'props': props, 'pins': pins, 'pos': pos, 'wire_pins': True,
+                      'name': name or nid}
         for pn, (src, idx) in inputs.items():
             if src in ids:
                 edges.add((ids[src], out_pin(idx), nid, pn))
@@ -522,7 +523,7 @@ def material_model(objs):
         cls = 'EdGraphNode_Comment' if comment else o['cls']
         title = f'Comment "{short_val(unq(p.get("Text", "")), 40)}"' if comment else expr_title(o)
         add(ids[name], title, cls, (p.get('MaterialExpressionEditorX', '0'), p.get('MaterialExpressionEditorY', '0')),
-            material_inputs(p), props)
+            material_inputs(p), props, name)
         if comment:
             model[ids[name]].update(size=(num(p.get('SizeX'), 400), num(p.get('SizeY'), 200)),
                                     note=unq(p.get('Text', '')))
@@ -697,19 +698,40 @@ def classify(ma, mb, ea, eb):
             'rerouted': rerouted, 'knot_new': knot_new, 'knot_old': knot_old}
 
 
-def diff_graph(oa, ob, ga, gb):
+def diff_graph(oa, ob, ga, gb, ev=None):
     """(rows, svg) for one graph. Rows are (kind, html), kind add, del, mod or info.
-    svg is a drawing of the graph with the changes marked, or '' when it has no nodes."""
+    svg is a drawing of the graph with the changes marked, or '' when it has no nodes.
+    ev, when a list, also gets one record per change, naming each node (see diff_models)."""
     return diff_models(graph_model(oa, ga) if ga is not None else ({}, set()),
-                       graph_model(ob, gb) if gb is not None else ({}, set()))
+                       graph_model(ob, gb) if gb is not None else ({}, set()), ev)
 
 
-def diff_models(old, new):
+def plain(h):
+    """A row's HTML as plain text."""
+    return unescape(re.sub(r'<[^>]+>', '', h))
+
+
+def node_ref(n, nid, pin=None):
+    """How evidence names a node: its object name in the asset, its NodeGuid,
+    and its title as the editor shows it."""
+    n = n or {}
+    ref = {'node': n.get('name', nid), 'guid': (n.get('props') or {}).get('NodeGuid') or None,
+           'title': n.get('title')}
+    if pin is not None:
+        ref['pin'] = pin
+    return ref
+
+
+def diff_models(old, new, ev=None):
     """diff_graph for any two (model, edges) pairs, whichever reader built them.
     Nodes match by id, then a node re-created with a new id pairs with the one
     it replaced. Wires compare as logical connections, with reroute chains
     collapsed, so a node that moved or a wire that took a new route is a
-    layout change, not a new connection."""
+    layout change, not a new connection. ev, when a list, gets one record per
+    change: {kind, what: node|wire|layout, node, guid, title, detail}, or for a
+    wire {kind, what, from: {node, guid, title, pin}, to: {...}}. A changed
+    node is named as the new revision has it, a removed one as the old had it."""
+    ev = ev if ev is not None else []
     ma, ea = old
     mb, eb = new
     mapping = pair_recreated(ma, ea, mb, eb)
@@ -728,9 +750,13 @@ def diff_models(old, new):
     for nid in mb.keys() - ma.keys():
         if not is_knot(mb[nid]):  # a reroute carries no meaning of its own, its wires say it
             rows.append(('add', f'Node <b>{E(mb[nid]["title"])}</b>{values(mb[nid])}'))
+            ev.append(dict(node_ref(mb[nid], nid), kind='add', what='node',
+                           detail=plain(values(mb[nid])).lstrip(': ')))
     for nid in ma.keys() - mb.keys():
         if not is_knot(ma[nid]):
             rows.append(('del', f'Node <b>{E(ma[nid]["title"])}</b>{values(ma[nid])}'))
+            ev.append(dict(node_ref(ma[nid], nid), kind='del', what='node',
+                           detail=plain(values(ma[nid])).lstrip(': ')))
     for nid in ma.keys() & mb.keys():
         a, b = ma[nid], mb[nid]
         changes, pins_changed = [], set()
@@ -754,14 +780,19 @@ def diff_models(old, new):
         if changes:
             rows.append(('mod', f'Node <b>{E(b["title"])}</b>: ' + '; '.join(changes)))
             changed[nid] = (unescape(re.sub(r'<[^>]+>', '', '; '.join(changes))), pins_changed)
+            ev.append(dict(node_ref(b, nid), kind='mod', what='node', detail=changed[nid][0]))
         elif a['pos'] != b['pos'] and not is_knot(a) and nid not in recreated:
             moved += 1
     fmt = lambda e, ma_, mb_: (f'<b>{E(label(ma_, mb_, e[0]))}</b>.<code>{E(e[1])}</code> → '
                                f'<b>{E(label(ma_, mb_, e[2]))}</b>.<code>{E(e[3])}</code>')
     for e in sorted(kc['added']):
         rows.append(('add', 'Wire ' + fmt(e, ma, mb)))
+        ev.append({'kind': 'add', 'what': 'wire', 'from': node_ref(mb.get(e[0]) or ma.get(e[0]), e[0], e[1]),
+                   'to': node_ref(mb.get(e[2]) or ma.get(e[2]), e[2], e[3])})
     for e in sorted(kc['removed']):  # a removed wire names its nodes as they were, a renamed event included
         rows.append(('del', 'Wire ' + fmt(e, mb, ma)))
+        ev.append({'kind': 'del', 'what': 'wire', 'from': node_ref(ma.get(e[0]) or mb.get(e[0]), e[0], e[1]),
+                   'to': node_ref(ma.get(e[2]) or mb.get(e[2]), e[2], e[3])})
     plural = lambda n, word: f'{n} {word}{"s" if n != 1 else ""}'
     if moved:
         rows.append(('info', f'{plural(moved, "node")} moved (layout only)'))
@@ -770,6 +801,9 @@ def diff_models(old, new):
                              '(a cut and paste), compared as the node it replaced'))
     if kc['rerouted']:
         rows.append(('info', f'{plural(len(kc["rerouted"]), "wire")} rerouted, same connections (layout only)'))
+    for kind, h in rows:
+        if kind == 'info':
+            ev.append({'kind': 'info', 'what': 'layout', 'detail': plain(h)})
     order = {'del': 0, 'mod': 1, 'add': 2, 'info': 3}
     return sorted(rows, key=lambda r: order[r[0]]), graph_svg(ma, mb, ea, eb, changed, recreated)
 
@@ -1205,20 +1239,40 @@ MATERIAL_ROOT_SKIP = re.compile(r'^(StateId|LightingGuid|EditorOnlyData|Referenc
 ASSET_ROOT_SKIP = re.compile(r'^(ThumbnailInfo|AssetImportData)\b')
 
 
-def bp_diff(old, new, reader='blueprint'):
+def section_evidence(sections, graph_ev, ev):
+    """Fold one asset's sections into ev. A graph section's records come from
+    diff_models and name their nodes. Every other row becomes a record of its
+    section, in plain text."""
+    for sec in sections:
+        title, st, rows = sec[0], sec[1], sec[2]
+        if title in graph_ev:
+            graph = title[len('Graph '):] if title.startswith('Graph ') else title
+            if st:
+                ev.append({'section': title, 'graph': graph, 'kind': 'add' if st == 'added' else 'del',
+                           'what': 'graph', 'detail': f'graph {st}'})
+            ev.extend(dict(r, section=title, graph=graph) for r in graph_ev[title])
+        else:
+            ev.extend({'section': title, 'kind': kind, 'what': 'property', 'detail': plain(h)} for kind, h in rows)
+
+
+def bp_diff(old, new, reader='blueprint', ev=None):
     """old/new are (meta, objs, cdo_objs) or None. Returns [(section title, status, rows)].
-    reader names what read both sides, which picks the sections that apply."""
+    reader names what read both sides, which picks the sections that apply.
+    ev, when a list, gets the same changes as records (section_evidence)."""
     om, oa, ca = old or ({}, {}, {})
     nm, ob, cb = new or ({}, {}, {})
     E = lambda s: html.escape(s, quote=False)
-    sections = []
+    sections, graph_ev = [], {}
     if reader == 'material':
-        rows, svg = diff_models(material_model(oa), material_model(ob))
+        graph_ev['Material graph'] = []
+        rows, svg = diff_models(material_model(oa), material_model(ob), graph_ev['Material graph'])
         if rows:
             sections.append(('Material graph', None, rows, svg))
         rows = prop_rows(oa.get('', {}).get('props', {}), ob.get('', {}).get('props', {}), MATERIAL_ROOT_SKIP)
         if rows:
             sections.append(('Asset properties', None, rows))
+        if ev is not None:
+            section_evidence(sections, graph_ev, ev)
         return sections
 
     va, vb = variables(oa), variables(ob)
@@ -1246,10 +1300,12 @@ def bp_diff(old, new, reader='blueprint'):
     ga, gb = authored_graphs(om, oa), authored_graphs(nm, ob)
     for k in sorted(ga.keys() | gb.keys(), key=lambda x: (x.count('.'), x.lower())):
         st = 'added' if k not in ga else 'deleted' if k not in gb else None
-        rows, svg = diff_graph(oa, ob, k if k in ga else None, k if k in gb else None)
+        g_ev = []
+        rows, svg = diff_graph(oa, ob, k if k in ga else None, k if k in gb else None, g_ev)
         if st or rows:
             title = k.replace('.', ' › ') or (ga.get(k) or gb.get(k))['name']
             sections.append((f'Graph {title}', st, rows, svg))
+            graph_ev[f'Graph {title}'] = g_ev
 
     def in_graph(o, objs, parents):  # graph nodes, compiler graphs and their contents are covered above or noise
         while o is not None:
@@ -1285,6 +1341,8 @@ def bp_diff(old, new, reader='blueprint'):
     rows = prop_rows(ca.get('', {}).get('props', {}), cb.get('', {}).get('props', {}), CDO_SKIP)
     if rows and old and new:
         sections.append(('Class defaults', None, rows))
+    if ev is not None:
+        section_evidence(sections, graph_ev, ev)
     return sections
 
 
@@ -1294,12 +1352,18 @@ def load_side(folder, flat):
         return None
     with open(meta_f, encoding='utf-8') as fh:
         meta = json.load(fh)
-    read = lambda fn: parse_t3d(open(fn, encoding='utf-8', errors='replace').read()) \
-        if os.path.exists(fn) else {}
+    def read(fn):
+        if not os.path.exists(fn):
+            return {}
+        with open(fn, encoding='utf-8', errors='replace') as fh:
+            return parse_t3d(fh.read())
     return meta, read(os.path.join(folder, flat + '.t3d')), read(os.path.join(folder, flat + '.cdo.t3d'))
 
 
-def attach_blueprints(files, folder):
+def attach_blueprints(files, folder, evidence=None):
+    """Give each asset in folder's manifest its comparison. evidence, when a
+    list, gets one record per asset: where both revisions came from, whether
+    they compared, and every change with the node it's on (bp_diff)."""
     with open(os.path.join(folder, 'manifest.json'), encoding='utf-8') as fh:
         man = json.load(fh)
     for a in man.get('assets', []):
@@ -1311,7 +1375,18 @@ def attach_blueprints(files, folder):
             f.status = a['status'] if a['status'] in ('added', 'deleted') else 'modified'
             f.binary = True
             files.append(f)
-        f.bp = compare_asset(a['status'], old, new)
+        changes = [] if evidence is not None else None
+        f.bp = compare_asset(a['status'], old, new, changes)
+        if evidence is not None:
+            rec = {'file': rel, 'package': a.get('package'), 'status': a['status'],
+                   'base': a.get('base'), 'current': a.get('current')}
+            if f.bp[0] == 'bp':
+                rec.update(result='compared', reader=f.bp[1].get('reader'), notes=f.bp[3], changes=changes)
+            elif f.bp[0] == 'failed':
+                rec.update(result='not compared', problems=f.bp[1])
+            else:
+                rec.update(result='no reader', asset_class=f.bp[1])
+            evidence.append(rec)
         if f.bp[0] != 'bp':
             continue
         for _, _, rows, *_ in f.bp[2]:
@@ -1322,11 +1397,11 @@ def attach_blueprints(files, folder):
     return files
 
 
-def compare_asset(status, old, new):
+def compare_asset(status, old, new, ev=None):
     """One asset's result. ('bp', meta, sections, notes) when every side the
     change has was read, ('failed', problems) when one wasn't, so a failed read
     can't pass for an asset that didn't change, and ('asset', class) when no
-    reader supports it."""
+    reader supports it. ev, when a list, gets the change records (bp_diff)."""
     problems, sides = [], {'old': old, 'new': new}
     for side in ('old', 'new'):
         if (side == 'old' and status == 'added') or (side == 'new' and status == 'deleted'):
@@ -1364,7 +1439,7 @@ def compare_asset(status, old, new):
     meta = dict(meta, reader=reader)
     shown = next(sides[s] for s in ('new', 'old') if readers.get(s))  # the counts come from a side that was read
     meta['captured'] = side_stats(shown, reader)
-    return ('bp', meta, bp_diff(old, new, reader), notes)
+    return ('bp', meta, bp_diff(old, new, reader, ev), notes)
 
 
 def render_bp(f):
@@ -1671,13 +1746,18 @@ REVIEW_END = re.compile(r'^[\s#*]*(Checklist|Categories swept|Ambiguous)\b')
 # citing "a.py:5-7, :9" or "Foo.cpp:12: x" takes the first line it names.
 REVIEW_ROW = re.compile(r'^\s*[-*]\s+`?(?P<file>(?:[A-Za-z]:)?[^`:]+?):(?P<line>\d+)(?:[-–]\d+)?`?'
                         r'\s*(?:[—–:]|-+)?\s*(?P<text>.*)$')
+# An asset has no lines, so smartreview cites "<asset> · <graph> · <node>".
+REVIEW_ASSET_ROW = re.compile(r'^\s*[-*]\s+`?(?P<file>[^`·]+?\.u(?:asset|map))`?\s*·\s*(?P<graph>[^·]+?)\s*·\s*'
+                              r'`?(?P<node>[^\s`·—–]+)`?\s*(?:[—–:]|-+)?\s*(?P<text>.*)$', re.I)
 
 
 def load_review(path):
-    """Findings as [{file, line, side, sev, text}]. Reads smartreview's report
-    as written (the "- <file>:<line> — ..." rows under each category heading),
-    or JSON: a list, or {"findings": [...]}, of {file, line, severity, text}
-    with optional side ("old" for a removed line) and fix."""
+    """Findings as [{file, line, side, sev, text}], plus graph and node for an
+    asset finding. Reads smartreview's report as written (the "- <file>:<line>
+    — ..." rows under each category heading, and "- <asset> · <graph> · <node>
+    — ..." for an asset), or JSON: a list, or {"findings": [...]}, of {file,
+    line, severity, text} with optional side ("old" for a removed line), fix,
+    graph and node."""
     raw = read_text(path)
     out = []
     if raw.lstrip()[:1] in ('[', '{'):
@@ -1696,6 +1776,8 @@ def load_review(path):
             out.append({'file': str(x['file']), 'line': num(str(x.get('line') or 0), 0),
                         'side': 'old' if x.get('side') == 'old' else 'new',
                         'sev': str(x.get('severity') or x.get('category') or 'NOTE').upper(), 'text': text.strip()})
+            if x.get('node'):
+                out[-1].update(graph=str(x.get('graph') or ''), node=str(x['node']))
         return out
     sev, last = None, None
     for line in split_lines(raw):
@@ -1704,6 +1786,12 @@ def load_review(path):
             continue
         if REVIEW_END.match(line):
             sev, last = None, None
+            continue
+        m = REVIEW_ASSET_ROW.match(line)
+        if m and sev:
+            out.append({'file': m.group('file').strip(), 'line': 0, 'side': 'new', 'sev': sev,
+                        'text': m.group('text').strip(), 'graph': m.group('graph').strip(), 'node': m.group('node')})
+            last = out[-1]
             continue
         m = REVIEW_ROW.match(line)
         if m and sev:
@@ -1748,6 +1836,9 @@ def comment_html(x, at=False):
     text = re.sub(r'`([^`]+)`', r'<code>\1</code>', html.escape(x['text'], quote=False))
     n = x['line']
     where = html.escape(x['file']) + (f':{n}' if n else '') if at == 'file' else f'line {n}' if at and n else ''
+    if x.get('node'):  # an asset finding names its graph and node, which the page can't point at
+        node = ' › '.join(p for p in (x.get('graph'), x['node']) if p)
+        where = (where + ' · ' if where else '') + html.escape(node)
     where = f'<span class="rv-at">{where}</span>' if where else ''
     return f'<div class="rv rv-{sev}"><span class="rv-sev">{html.escape(x["sev"])}</span>{where}<span>{text}</span></div>'
 
@@ -2120,7 +2211,7 @@ TEMPLATE = '''<!doctype html><html lang="en" data-theme="dark"><head><meta chars
 <script>{js}</script><script>{graph_js}</script></body></html>'''
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description='Render a unified diff as styled, self-contained HTML.')
     ap.add_argument('diff', nargs='?', help='diff file (reads stdin if omitted)')
     ap.add_argument('-o', '--out', default='diff.html')
@@ -2130,7 +2221,9 @@ def main():
     ap.add_argument('--git-context', metavar='REPO', help='read whole files from this git repo so the page can expand omitted lines')
     ap.add_argument('--collapse', type=int, default=800, help='collapse files with more changed lines')
     ap.add_argument('--review', help="smartreview's report (as written, or JSON findings), shown as comments on their lines")
-    a = ap.parse_args()
+    ap.add_argument('--evidence', metavar='JSON',
+                    help='with --blueprints, also write every asset change as JSON, each naming its graph and node')
+    a = ap.parse_args(argv)
     try:
         run(a)
     except (OSError, ValueError) as e:  # json.JSONDecodeError is a ValueError
@@ -2140,6 +2233,8 @@ def main():
 def run(a):
     if a.blueprints and not os.path.isfile(os.path.join(a.blueprints, 'manifest.json')):
         raise OSError(f'{a.blueprints} has no manifest.json. Run bp_prepare.py first.')
+    if getattr(a, 'evidence', None) and not a.blueprints:
+        raise ValueError('--evidence needs --blueprints, since it records the Blueprint diff.')
     if a.diff:
         text = read_text(a.diff)
     elif not sys.stdin.isatty():
@@ -2149,8 +2244,13 @@ def run(a):
         text = ''
     notes = load_notes(a.notes) if a.notes else {}
     files = parse(text)
+    evidence = [] if getattr(a, 'evidence', None) else None
     if a.blueprints:
-        attach_blueprints(files, a.blueprints)
+        attach_blueprints(files, a.blueprints, evidence)
+    if evidence is not None:
+        with open(a.evidence, 'w', encoding='utf-8', newline='\n') as fh:
+            json.dump({'schema': 1, 'assets': evidence}, fh, indent=1, ensure_ascii=False)
+            fh.write('\n')
     label = git_context(files, a.git_context) if a.git_context else None
     findings = load_review(a.review) if a.review else []
     unmatched = attach_review(files, findings)
@@ -2168,6 +2268,9 @@ def run(a):
         inline = sum(len(f.placed) for f in files)
         extra += f', {len(findings)} review comments ({inline} on a shown line, {len(unmatched)} on no file in the diff)'
     print(f'{a.out}: {len(files)} files{extra}, +{sum(f.adds for f in files)} -{sum(f.dels for f in files)}')
+    if evidence is not None:
+        n = sum(len(x.get('changes') or []) for x in evidence)
+        print(f'{a.evidence}: {len(evidence)} assets, {n} changes, each naming its graph and node')
 
 
 if __name__ == '__main__':

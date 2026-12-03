@@ -39,7 +39,7 @@ which model sits in each tier** — edit classifications there, not here.
 | --- | --- | --- |
 | **Max** | Fable *(where exposed)* | Hardest architecture/decomposition *decisions*, and a spiral diagnosis on a never-Cheap row, by ask on the evidence `flow.md` names. Never research, audit, or implementation. |
 | **Strong** | Opus 5.5 (+ cross-vendor Reasoning-class peers) | Planning escalation, cross-cutting judgment, brief-writing at fan-out. |
-| **Mid** | Haiku 5.5 on Claude Code (T47), Sonnet on never-Cheap rows · GPT-6.1 Sol first on Copilot | Near-frontier implementer and default verifier. The workhorse floor. |
+| **Mid** | Haiku 5.5 on Claude Code (T47), Sonnet on never-Cheap rows · the newest Sol first on Copilot | Near-frontier implementer and default verifier. The workhorse floor. |
 | **Cheap** | Haiku 5.5 on Claude Code (T45) · GPT-6 Luna (Copilot), + Mechanical-class peers | Tightly-scoped leaves behind a verifier. Fails *silently* — never unverified. |
 | **Script** | No model — an existing script | A deterministic action an already-written script performs. Zero cost, zero drift. |
 

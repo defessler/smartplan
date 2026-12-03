@@ -1,11 +1,11 @@
 # smartplan §B deep reference — Copilot CLI economics & standing levers
 
-> Facts verified 2026-07-06, last re-swept 2026-11-17. Re-check trigger
+> Facts verified 2026-07-06, last re-swept 2026-12-03. Re-check trigger
 > 2026-12-14: Copilot retires Fable 5, Haiku 4.5 (kept on individual
 > annual plans), Gemini 3.8 Flash, Gemini 4 Argon, Grok 4.6 and Kimi K3
 > (changelog 2026-11-13), then MAI-Code-1.1-Flash on 2026-12-18. The
-> 2026-11-16 retirements of Opus 4.8, Opus 5 and GPT-5.6 Terra have
-> landed. GPT-6.1 Terra (1 / 5, every paid plan) is the same-family step
+> 2026-11-16 retirements (Opus 4.8, Opus 5, GPT-5.6 Terra) and Opus 4.8
+> fast's on 2026-11-30 have landed. GPT-6.1 Terra (1 / 5, every paid plan) is the same-family step
 > on plain Pro, where 6.1 Sol isn't included.
 
 Load this only on Copilot CLI — for dispatch mechanics beyond flow.md §B's
@@ -45,11 +45,11 @@ ended 2026-09-01 (plans data, 2026-09-15).
 
 Copilot bills Anthropic's list rates, so `model-classes.md`'s Anthropic rows
 are the Copilot rows too (models-and-pricing, re-checked 2026-08-12).
-Four SKUs list at $10/$50: "Claude Fable 5", Fable 5.1 (cache read $0.25),
-"Claude Opus 4.8 (fast mode) (Preview)" and GPT-6 Astra (>272K $20/$75,
-the table's top). Fable 5.2 (GA 2026-11-09) lists at $8/$40, cache read
-$0.20. The Claude four are planning-only. Anthropic removes
-Opus 4.8 fast mode on 2026-11-30. Requests then error, no fallback.
+Three SKUs list at $10/$50: "Claude Fable 5", Fable 5.1 (cache read $0.25)
+and GPT-6 Astra (>272K $20/$75, the table's top). Fable 5.2 (GA
+2026-11-09) and GPT-6.2 Astra (GA 2026-11-17) list at $8/$40. The Fables
+are planning-only. Copilot retired Opus 4.8 fast on 2026-11-30, the day
+Anthropic removed it.
 
 **soft caps (public preview, CLI 1.0.66+ / SDK 1.0.5+):** `/limits`
 (interactive), `--max-ai-credits` (programmatic). An in-flight response
@@ -103,7 +103,8 @@ Fables retain data by default for Anthropic's safety classifiers. Other
 Claude models stay zero-data-retention (plans footnote, 2026-09-15).
 **Re-derived 2026-09-15 from `github/docs`
 `model-supported-plans.yml`:** plain Pro excludes GPT-5.6 Sol,
-GPT-6 Sol, GPT-6.1 Sol, GPT-6 Astra, GPT-5.4 nano and every Opus and Fable SKU.
+every GPT-6 Sol and Astra, GPT-5.4 nano, Gemini 4 Argon, Carbon and Neon, and
+every Opus and Fable SKU (re-read 2026-12-03).
 It reaches everything else on the roster, including Terra, GPT-6 Luna,
 GPT-5.3-Codex, Kimi K3, Sonnet 5.5, the Gemini Flashes and the Groks
 (re-read 2026-09-29).
@@ -138,8 +139,8 @@ is ever dispatched.
   reference list but also hit a one-file list. Sonnet 5.5 never called
   the skill from `/smartplan`. Sol's 3 clean runs did the work itself
   and sent no Luna leaf. So recommend a Luna session on Copilot.
-- **The other profiles** (planner `[gpt-6.1-sol, gpt-6-sol]`, Mid,
-  Reserve `[gpt-6-astra, claude-opus-5.5]`, verifier
+- **The other profiles** (planner `[gpt-6.2-sol, gpt-6.1-sol, gpt-6-sol]`,
+  Mid, Reserve `[gpt-6.2-astra, gpt-6-astra, claude-opus-5.5]`, verifier
   `gemini-4-hydrogen`) stay for a user who calls one by hand. An Unreal
   review needs no seat of its own: smartreview detects the project. The skill
   never does. Fable gets no seat.
@@ -153,7 +154,7 @@ is ever dispatched.
   2026-09-23). The repo's `.github/copilot/settings.json` ignores every
   `subagents.*` key. **Rule: each paid seat runs the cheapest effort whose
   measured AA index still meets its class**, from AA's cost per index
-  task: GPT-6.1 Sol `low` on both Sol seats (42.1, $0.13), verifier Gemini `medium` (39.8, $0.93). The Reserve keeps Astra `xhigh`
+  task: Sol `low` on both Sol seats (6.1 Sol 42.1, $0.13), verifier Gemini `medium` (39.8, $0.93). The Reserve keeps Astra `xhigh`
   (59.6% TB4, $2.31, against Opus 5.5 max at $5.98). The session runs Luna
   at `medium`: on T42 and T43's coding tasks it matched `max` (44 to 44,
   45 to 45.3) at under a third of the credits, though AA's TB4 still
@@ -163,9 +164,9 @@ is ever dispatched.
 - **Read the SKU first** (`gh api copilot_internal/user`). On Free, every
   pinned slug is refused, Luna included, and `-p` runs Auto, so nothing
   measured there is a seat result.
-- Pro+ probes served every slug above (session store confirmed, last on
-  1.0.93, 2026-10-08). T42 measured the verifier's and Reserve's models.
-  T46 measured the Cheap and Mid ones. GPT-6.1 Sol is untrialed as a
+- Pro+ probes served every slug above but `gpt-6.2-astra` (session store,
+  last `gpt-6.2-sol` on 1.0.120, 2026-12-03). T42 measured the older
+  Reserve and verifier models. T46 the Cheap and Mid ones. GPT-6.2 Sol is untrialed as a
   planner (T43 planned on GPT-6 Sol). The
   rubber-duck critic has no PASS/FAIL protocol and doesn't replace smartcheck.
 `copilot help config` prints a per-build static list that needs no login
@@ -174,12 +175,11 @@ and the `/model` picker also shows server models the build doesn't list.
 So a slug is live once a build names it or a paid-plan probe dispatches
 it. The static list isn't proof alone: 1.0.105 still prints six slugs
 GitHub retired on 2026-10-19 (read 2026-10-20). Stable 1.0.94 names
-`claude-haiku-5.5`. Stable 1.0.98 added `gemini-4-argon` (Gemini 4 Argon,
-GA 2026-10-13, Pro+ up), and 1.0.105 lists it. It's unprobed, on a promo
-price to 2026-12-01 and outside Auto, so it isn't a seat yet. 1.0.106
-adds GPT-6.1 Terra to the picker and 1.0.109 Fable 5.2. Gemini 4 Carbon
-is GA from 2026-11-10 (Pro+ up, $2/$10 to 2026-12-01, then $4/$20), with
-no CLI slug yet.
+`claude-haiku-5.5`, 1.0.98 `gemini-4-argon`, 1.0.106 GPT-6.1 Terra and
+1.0.109 Fable 5.2. 1.0.120 (2026-12-03) names every seat's slug, both
+GPT-6.2 models, and Gemini 4 Carbon (GA 2026-11-10) and Neon (GA 2026-11-18). All three
+Geminis are Pro+ up, unprobed and not seats. Argon and Carbon bill $4/$20
+from 2026-12-01, Neon $3/$15.
 
 **The cost ceiling (`routing.md` § The cost ceiling) binds pinned seats
 too.** With the session pinned — never Auto, where the incumbent is
@@ -210,10 +210,10 @@ user-selectable Auto tiers landed with the 2026-09-14 docs change —
 Efficiency, Balance, Intelligence** — in VS Code, Copilot CLI and the
 Copilot App, as a complexity dial. Since 2026-10-28 the
 CLI, VS Code, the app and JetBrains show Copilot Fusion in the picker in
-place of Auto, and github.com, Visual Studio and the Mobile beta do from
+place of Auto, and github.com, Visual Studio and GitHub Mobile do from
 2026-11-17. Fusion Standard is on every plan, High and Max on Pro+ and
 up. It bills each model it uses, at 30% off on paid plans through
-2026-11-30. The 10% Auto discount now covers Chat and cloud agent only.
+2026-12-31. The 10% Auto discount now covers Chat and cloud agent only.
 Auto won't pick a model the plan excludes. **GPT-5.3-Codex is the base and
 the LTS last resort** on Business and Enterprise. CLI Auto's pool (GPT-6
 Astra from 2026-09-16) lists Gemini 3.8 Flash as Included (live table, read
@@ -297,7 +297,7 @@ parent's effort, not the session's `medium`. `~/.copilot/agents` here
 junctions to `.github/agents`, and a same-named agent loaded by
 `--add-dir` lost to it. A trial seat needs its own name. 1.0.96
 `/add-dir` grants sandbox access. 1.0.97 adds agent-scoped hooks.
-Stable is 1.0.113 (read 2026-11-17).
+Stable is 1.0.120 (read 2026-12-03).
 
 **What still needs a human is `/fleet`** — the heavier *orchestrated* engine
 on the same task machinery (decompose → manage dependencies → background run
