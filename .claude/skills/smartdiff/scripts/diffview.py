@@ -1687,15 +1687,51 @@ def tables(f, lang):
             f'<table class="d v-uni">{cols3}{"".join(un)}</table>')
 
 
+_TOOLS = {}
+
+
+def find_tool(name, root):
+    """The full path of git from PATH. On Windows a bare name runs a copy in
+    the current folder first, so a git.exe left in a project would run in its
+    place. Only absolute PATH entries count, and never the current folder or
+    one inside root. None when no such copy exists."""
+    def norm(p):
+        return os.path.normcase(os.path.realpath(p))
+    here, top = norm(os.getcwd()), norm(root) if root else None
+    key = (name, top, here, os.environ.get('PATH', ''))
+    if key not in _TOOLS:
+        # .exe only, as CreateProcess adds. A .bat or .cmd would run through
+        # cmd.exe, which Python doesn't quote for, so a depot path with & in it
+        # could start a command.
+        exts = ['.exe'] if os.name == 'nt' else ['']
+        found = None
+        for d in key[3].split(os.pathsep):
+            d = d.strip().strip('"')
+            if not d or not os.path.isabs(d):
+                continue
+            nd = norm(d)
+            if nd == here or (top and (nd == top or nd.startswith(top.rstrip(os.sep) + os.sep))):
+                continue
+            hit = [p for p in (os.path.join(d, name + e) for e in exts) if os.path.isfile(p) and os.access(p, os.X_OK)]
+            if hit:
+                found = hit[0]
+                break
+        _TOOLS[key] = found
+    return _TOOLS[key]
+
+
 def git_context(files, repo):
     """Give each text file its whole before and after so the page can expand
     the lines between hunks. Old side from HEAD, new side from the working
     tree. A file whose hunks don't match both exactly keeps hunks only."""
-    top = subprocess.run(['git', '-C', repo, 'rev-parse', '--show-toplevel'], capture_output=True, text=True)
+    git = find_tool('git', repo)
+    if not git:
+        raise OSError("git isn't on PATH outside the repo. A copy in the repo folder is never used.")
+    top = subprocess.run([git, '-C', repo, 'rev-parse', '--show-toplevel'], capture_output=True, text=True)
     if top.returncode:
         raise OSError(f'{repo} is not inside a git work tree')
     root = top.stdout.strip()
-    rev = subprocess.run(['git', '-C', root, 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True)
+    rev = subprocess.run([git, '-C', root, 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True)
     for f in files:
         if f.binary or f.bp or not f.hunks or f.status == 'renamed':
             continue
@@ -1706,7 +1742,7 @@ def git_context(files, repo):
             continue
         before = []
         if f.status != 'added':
-            r = subprocess.run(['git', '-C', root, 'show', f'HEAD:{f.old or f.new}'], capture_output=True)
+            r = subprocess.run([git, '-C', root, 'show', f'HEAD:{f.old or f.new}'], capture_output=True)
             if r.returncode:
                 continue
             before = split_lines(r.stdout.decode('utf-8', 'replace'))

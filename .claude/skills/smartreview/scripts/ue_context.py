@@ -110,15 +110,52 @@ def verb_of(cmd):
     return ''
 
 
+_TOOLS = {}
+
+
+def find_tool(name, root):
+    """The full path of git or p4 from PATH. On Windows a bare name runs a copy
+    in the current folder first, so a git.exe left in a project would run in
+    its place. Only absolute PATH entries count, and never the current folder
+    or one inside root. None when no such copy exists."""
+    def norm(p):
+        return os.path.normcase(os.path.realpath(p))
+    here, top = norm(os.getcwd()), norm(root) if root else None
+    key = (name, top, here, os.environ.get('PATH', ''))
+    if key not in _TOOLS:
+        # .exe only, as CreateProcess adds. A .bat or .cmd would run through
+        # cmd.exe, which Python doesn't quote for, so a depot path with & in it
+        # could start a command.
+        exts = ['.exe'] if os.name == 'nt' else ['']
+        found = None
+        for d in key[3].split(os.pathsep):
+            d = d.strip().strip('"')
+            if not d or not os.path.isabs(d):
+                continue
+            nd = norm(d)
+            if nd == here or (top and (nd == top or nd.startswith(top.rstrip(os.sep) + os.sep))):
+                continue
+            hit = [p for p in (os.path.join(d, name + e) for e in exts) if os.path.isfile(p) and os.access(p, os.X_OK)]
+            if hit:
+                found = hit[0]
+                break
+        _TOOLS[key] = found
+    return _TOOLS[key]
+
+
 def run(cmd, cwd, binary=False, stdin=None):
     """One read-only command. Anything but a listed p4 or git verb is refused
     before it starts, so a change to this file's own calls can't make the
     pack write. bp_prepare.py's commands don't come through here."""
     if verb_of(cmd) not in ALLOWED.get(cmd[0], ()):
         raise Failed(f'refused to run a command the pack has no use for: {" ".join(cmd)}')
+    exe = find_tool(cmd[0], cwd)
+    if not exe:
+        raise Failed(f'{cmd[0]} isn\'t on PATH outside the project, so it wasn\'t run. '
+                     'A copy in the project folder is never used.')
     data = stdin.encode('utf-8') if isinstance(stdin, str) else stdin
     try:
-        r = subprocess.run(cmd, cwd=cwd, capture_output=True, input=data)
+        r = subprocess.run([exe, *cmd[1:]], cwd=cwd, capture_output=True, input=data)
     except OSError as e:
         raise Failed(f'{cmd[0]} could not start: {e}')
     if r.returncode:

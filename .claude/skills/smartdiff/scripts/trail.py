@@ -811,8 +811,10 @@ def revision_label(paths):
                     pass
                 break
             if (d / ".git").exists():
-                r = subprocess.run(["git", "-C", str(d), "rev-parse", "--short", "HEAD"], capture_output=True, text=True)
-                if r.returncode == 0 and r.stdout.strip():
+                git = diffview.find_tool("git", str(d))
+                r = subprocess.run([git, "-C", str(d), "rev-parse", "--short", "HEAD"], capture_output=True,
+                                   text=True) if git else None
+                if r is not None and r.returncode == 0 and r.stdout.strip():
                     found = f"git {r.stdout.strip()}"
                 break
         if found is None:

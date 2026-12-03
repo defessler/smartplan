@@ -23,8 +23,45 @@ import argparse, json, os, re, subprocess, sys
 ASSET_EXT = ('.uasset', '.umap')
 
 
+_TOOLS = {}
+
+
+def find_tool(name, root):
+    """The full path of git or p4 from PATH. On Windows a bare name runs a copy
+    in the current folder first, so a git.exe left in a project would run in
+    its place. Only absolute PATH entries count, and never the current folder
+    or one inside root. None when no such copy exists."""
+    def norm(p):
+        return os.path.normcase(os.path.realpath(p))
+    here, top = norm(os.getcwd()), norm(root) if root else None
+    key = (name, top, here, os.environ.get('PATH', ''))
+    if key not in _TOOLS:
+        # .exe only, as CreateProcess adds. A .bat or .cmd would run through
+        # cmd.exe, which Python doesn't quote for, so a depot path with & in it
+        # could start a command.
+        exts = ['.exe'] if os.name == 'nt' else ['']
+        found = None
+        for d in key[3].split(os.pathsep):
+            d = d.strip().strip('"')
+            if not d or not os.path.isabs(d):
+                continue
+            nd = norm(d)
+            if nd == here or (top and (nd == top or nd.startswith(top.rstrip(os.sep) + os.sep))):
+                continue
+            hit = [p for p in (os.path.join(d, name + e) for e in exts) if os.path.isfile(p) and os.access(p, os.X_OK)]
+            if hit:
+                found = hit[0]
+                break
+        _TOOLS[key] = found
+    return _TOOLS[key]
+
+
 def run(cmd, cwd, binary=False, stdin=None):
-    r = subprocess.run(cmd, cwd=cwd, capture_output=True, input=stdin)
+    exe = find_tool(cmd[0], cwd)
+    if not exe:
+        raise RuntimeError(f'{cmd[0]} isn\'t on PATH outside the project, so it wasn\'t run. '
+                           'A copy in the project folder is never used.')
+    r = subprocess.run([exe, *cmd[1:]], cwd=cwd, capture_output=True, input=stdin)
     if r.returncode:
         raise RuntimeError(f'{" ".join(cmd)} failed: {r.stderr.decode(errors="replace").strip()}')
     return r.stdout if binary else r.stdout.decode('utf-8', errors='replace')
