@@ -142,6 +142,8 @@ FEW_EDITS = 5000  # past EXACT_LINES, Myers' search gives up after this many lin
 TRACE_INTS = 8_000_000  # and once its walk-back record holds this many (about 2,800 edits)
 REPEAT_COST = 20  # Myers goes first once difflib's cost passes this many per line
 GIVE_UPS = 3  # windowed() skips the search for a while after this many dense windows in a row
+RUN = 16  # run_anchors() splits at runs of this many lines found once on each side
+SMALL_SIDE = 64  # a big stretch with one side this small goes to lopsided()
 
 
 def myers(a, b, limit, work=None):
@@ -209,8 +211,13 @@ def anchors(a, b):
     longest run of them in the same order on both sides, as (i, j) pairs."""
     ca, cb = collections.Counter(a), collections.Counter(b)
     at_b = {x: j for j, x in enumerate(b) if cb[x] == 1 and ca[x] == 1}
-    pairs = [(i, at_b[x]) for i, x in enumerate(a) if x in at_b]
-    tails, ends, prev = [], [], [-1] * len(pairs)  # longest increasing run of j
+    return longest_chain([(i, at_b[x]) for i, x in enumerate(a) if x in at_b])
+
+
+def longest_chain(pairs):
+    """The longest run of (i, j) pairs, in order of i, whose j also rises
+    (patience sorting with bisect). Each j appears once."""
+    tails, ends, prev = [], [], [-1] * len(pairs)
     for p, (_, j) in enumerate(pairs):
         k = bisect.bisect_left(tails, j)
         prev[p] = ends[k - 1] if k else -1
@@ -242,12 +249,7 @@ def grouped(a, b, context):
         # One stretch at a time keeps every SequenceMatcher small. Run whole,
         # difflib rescans most of the middle for each match it finds, which a
         # file of short runs between unique lines makes quadratic.
-        mid, pi, pj = [], 0, 0
-        for i, j in anchors(ma, mb) + [(len(ma), len(mb))]:
-            mid += [(t, i1 + pi, i2 + pi, j1 + pj, j2 + pj) for t, i1, i2, j1, j2 in middle(ma[pi:i], mb[pj:j])]
-            mid.append(('equal', i, i + 1, j, j + 1))
-            pi, pj = i + 1, j + 1
-        mid.pop()  # the end marker isn't a line
+        mid = stitched(ma, mb, [(i, j, 1) for i, j in anchors(ma, mb)])
     else:
         mid = middle(ma, mb)
     ops = [('equal', 0, lo, 0, lo)] if lo else []
@@ -286,6 +288,8 @@ def middle(ma, mb):
     if not ma or not mb:
         return [('insert' if mb else 'delete', 0, len(ma), 0, len(mb))] if ma or mb else []
     big = max(len(ma), len(mb)) > EXACT_LINES
+    if big and min(len(ma), len(mb)) <= SMALL_SIDE:
+        return lopsided(ma, mb)
     if not big:
         # Myers' shortest edit goes first, as in git. difflib's longest match
         # can slip a period on repeated lines and widen the edit.
@@ -300,8 +304,56 @@ def middle(ma, mb):
     junk = sum(c for c in cb.values() if c > cut)
     cost = sum(ca[x] * c for x, c in cb.items() if c <= cut)
     if junk * 2 > len(mb) or cost > REPEAT_COST * len(mb):
-        return myers(ma, mb, FEW_EDITS) or windowed(ma, mb)
+        # Too many edits for one search: split at runs of lines found once on
+        # each side, which resync after a long inserted block where no single
+        # line is unique, and window only what has none.
+        runs = None if (mid := myers(ma, mb, FEW_EDITS)) else run_anchors(ma, mb)
+        return mid or (stitched(ma, mb, runs) if runs else windowed(ma, mb))
     return difflib.SequenceMatcher(None, ma, mb, autojunk=True).get_opcodes()
+
+
+def stitched(ma, mb, blocks):
+    """Opcodes for ma against mb with each (i, j, n) block equal, n lines from
+    i and j, and each stretch between blocks diffed by middle()."""
+    ops, pi, pj = [], 0, 0
+    for i, j, n in blocks + [(len(ma), len(mb), 0)]:
+        ops += [(t, i1 + pi, i2 + pi, j1 + pj, j2 + pj) for t, i1, i2, j1, j2 in middle(ma[pi:i], mb[pj:j])]
+        if n:
+            ops.append(('equal', i, i + n, j, j + n))
+        pi, pj = i + n, j + n
+    return ops
+
+
+def run_anchors(a, b, k=None):
+    """Blocks (i, j, k) where a run of k lines is found once in a and once in
+    b, the longest chain of them in order on both sides with no overlap. In
+    repeated lines no one line is unique, but a run of RUN almost always is."""
+    k = k or RUN
+    if len(a) < k or len(b) < k:
+        return []
+    ha = [hash(tuple(a[i:i + k])) for i in range(len(a) - k + 1)]
+    hb = [hash(tuple(b[j:j + k])) for j in range(len(b) - k + 1)]
+    ca, cb = collections.Counter(ha), collections.Counter(hb)
+    at_b = {h: j for j, h in enumerate(hb) if cb[h] == 1 and ca[h] == 1}
+    pairs = [(i, at_b[h]) for i, h in enumerate(ha) if h in at_b and a[i:i + k] == b[at_b[h]:at_b[h] + k]]
+    chain = longest_chain(pairs)
+    out, ei, ej = [], 0, 0
+    for i, j in chain:  # in order on both sides, so drop any that overlap the last kept
+        if i >= ei and j >= ej:
+            out.append((i, j, k))
+            ei, ej = i + k, j + k
+    return out
+
+
+def lopsided(ma, mb):
+    """difflib for a stretch with one side of at most SMALL_SIDE lines and the
+    other large, the remains of a long block insert or delete. Its index goes
+    on the small side, so each match scans the large side once."""
+    if len(mb) <= len(ma):
+        return difflib.SequenceMatcher(None, ma, mb, autojunk=False).get_opcodes()
+    flip = {'insert': 'delete', 'delete': 'insert'}
+    return [(flip.get(t, t), j1, j2, i1, i2)
+            for t, i1, i2, j1, j2 in difflib.SequenceMatcher(None, mb, ma, autojunk=False).get_opcodes()]
 
 
 def windowed(a, b):
