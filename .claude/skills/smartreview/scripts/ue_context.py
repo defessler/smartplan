@@ -155,7 +155,9 @@ def run(cmd, cwd, binary=False, stdin=None):
                      'A copy in the project folder is never used.')
     data = stdin.encode('utf-8') if isinstance(stdin, str) else stdin
     try:
-        r = subprocess.run([exe, *cmd[1:]], cwd=cwd, capture_output=True, input=data)
+        # No console window for git or p4, even from a process that has none.
+        r = subprocess.run([exe, *cmd[1:]], cwd=cwd, capture_output=True, input=data,
+                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     except OSError as e:
         raise Failed(f'{cmd[0]} could not start: {e}')
     if r.returncode:

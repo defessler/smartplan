@@ -42,6 +42,7 @@ SOFTPATH_NO_ASSET_FNAMES, SOFTPATH_LIST = 1007, 1008
 SCRIPT_SERIALIZATION_OFFSET, TAG_EXTENSIONS, TAG_COMPLETE_TYPE = 1010, 1011, 1012
 PACKAGE_SAVED_HASH = 1016
 MIN_UE4 = 516  # VER_UE4_ADDED_PACKAGE_SUMMARY_LOCALIZATION_ID, older summaries differ
+NON_OUTER_PACKAGE_IMPORT = 520  # VER_UE4_NON_OUTER_PACKAGE_IMPORT: an import saves its PackageName
 PKG_FILTER_EDITOR_ONLY, PKG_UNVERSIONED = 0x80000000, 0x2000
 # Custom version GUIDs, as four uint32 in hex, and the versions that move a field.
 FORTNITE_MAIN = '601D1886AC644F84AA16D3DE0DEAC7D6'  # 192 UTF-8 soft paths, 260 FText dev notes
@@ -63,6 +64,7 @@ BAD_DATA = (ReadError, struct.error, ValueError, IndexError, OverflowError, Recu
 NAME_SIZE = 1024  # UE's longest FName
 # A T3D this many times its .uasset (or 64 MB) means a crafted file, not a real asset.
 OUTPUT_RATIO, OUTPUT_FLOOR = 50, 64 * 2 ** 20
+VALUE_COST = 200  # bytes of Python objects behind each value read, charged to the same budget
 
 
 class R:
@@ -202,7 +204,8 @@ class Package:
         self.imports = []
         for _ in range(imp_count):
             imp = {'class_package': self.fname(ri), 'class': self.fname(ri), 'outer': ri.i32(), 'name': self.fname(ri)}
-            self.fname(ri)  # PackageName
+            if self.ue4 >= NON_OUTER_PACKAGE_IMPORT:
+                self.fname(ri)  # PackageName, saved from this version on
             if self.ue5 >= OPTIONAL_RESOURCES:
                 ri.b32()
             self.imports.append(imp)
@@ -237,7 +240,8 @@ class Package:
         if soft_count:
             rs = R(data, soft_off)
             self.soft_paths = [self.soft_path_inline(rs) for _ in range(soft_count)]
-        self.package = package or self.saved_name or '/Temp/Unknown'
+        # A modern package saves "None" here, so that's no name either.
+        self.package = package or (self.saved_name if self.saved_name not in ('', 'None') else '') or '/Temp/Unknown'
         self._paths, self.ctx = {}, 0
 
     def cv(self, guid):
@@ -349,7 +353,7 @@ class Package:
                     raise ReadError(f'format argument type {t}')
                 args.append(f'{quote(name)}, {v}' if name is not None else v)
             return f'LOCGEN_FORMAT_{"NAMED" if h == 1 else "ORDERED"}({", ".join([fmt] + args)})'
-        if h == 9:  # Transform: source text and how it's transformed
+        if h == 10:  # Transform: source text and how it's transformed (9 is AsDateTime)
             src = self.ftext(r)
             return f'LOCGEN_TOUPPER({src})' if r.u8() == 1 else f'LOCGEN_TOLOWER({src})'
         if h == 11:  # StringTableEntry
@@ -457,6 +461,8 @@ class Package:
                     items = self.array(sub, t['type'], t['native'])
                     if sub.p != end:
                         raise ReadError('array ended early')
+                    if not items:  # saved because it was emptied: the editor writes `Name=`
+                        out.append((t['name'], ''))
                     for i, v in enumerate(items):
                         key = f'{t["name"]}({i})'
                         self.spend(len(key))  # one long name, a key per element
@@ -485,7 +491,10 @@ class Package:
         budget as it's made, so a short reference to a long cached string
         (a path, a soft path, a name) can't build output the budget never sees."""
         v = self.value(r, t, native)
-        self.spend(len(v))
+        # Each value also costs its Python objects (a string, a tuple, a key and a
+        # line), so a file of a million one-byte array items can't take memory
+        # the text alone never counts.
+        self.spend(len(v) + VALUE_COST)
         return v
 
     def value(self, r, t, native=None):
@@ -1013,6 +1022,11 @@ def summary_line(pkg, side, meta):
 
 
 def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):  # a cp1252 console can't print every asset name
+        try:
+            stream.reconfigure(errors='replace')
+        except (AttributeError, ValueError):
+            pass
     ap = argparse.ArgumentParser(description='Read Unreal assets from their files for diffview.py, no editor.')
     ap.add_argument('manifest', nargs='?', help="bp_prepare.py's manifest.json")
     ap.add_argument('--dump', metavar='UASSET', help="print one file's T3D and stop")

@@ -97,7 +97,7 @@ from the files as in step 2.
 Nodes match by `NodeGuid`. A pasted node pairs with the one it
 replaced. With reroutes collapsed, only a changed endpoint is a new
 wire. Per graph it lists node and wire (`Node.pin → Node.pin`) changes,
-pin defaults and properties, with values on added or removed items.
+pin defaults, pin types and properties, with values on added or removed items.
 Moves, new routes and pastes collapse to counts. Above the
 graphs: variables (matched by `VarGuid`, so a rename reads as a rename),
 components and other subobjects, Blueprint settings, class defaults.

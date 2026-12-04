@@ -20,6 +20,10 @@ Levels (.umap) are listed but not exported. Their Level Blueprint isn't covered 
 """
 import argparse, json, os, re, subprocess, sys
 
+# git, p4 and the editor are console programs. Started from a process with no
+# console of its own, each would open a window, so none gets one.
+NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+
 ASSET_EXT = ('.uasset', '.umap')
 
 
@@ -61,7 +65,7 @@ def run(cmd, cwd, binary=False, stdin=None):
     if not exe:
         raise RuntimeError(f'{cmd[0]} isn\'t on PATH outside the project, so it wasn\'t run. '
                            'A copy in the project folder is never used.')
-    r = subprocess.run([exe, *cmd[1:]], cwd=cwd, capture_output=True, input=stdin)
+    r = subprocess.run([exe, *cmd[1:]], cwd=cwd, capture_output=True, input=stdin, creationflags=NO_WINDOW)
     if r.returncode:
         raise RuntimeError(f'{" ".join(cmd)} failed: {r.stderr.decode(errors="replace").strip()}')
     return r.stdout if binary else r.stdout.decode('utf-8', errors='replace')
@@ -71,11 +75,12 @@ def package_name(rel):
     """Content/A/B.uasset -> /Game/A/B, Plugins/../X/Content/A.uasset -> /X/A."""
     rel = rel.replace('\\', '/')
     stem = os.path.splitext(rel)[0]
-    m = re.match(r'(?:.*/)?Plugins/(?:.*/)?([^/]+)/Content/(.+)$', stem)
+    if stem.startswith('Content/'):  # the project's own content, a folder named Plugins in it included
+        return '/Game/' + stem[len('Content/'):]
+    # A plugin's content: the first folder holding Content after Plugins/ is the plugin.
+    m = re.match(r'^Plugins/(?:[^/]+/)*?([^/]+)/Content/(.+)$', stem)
     if m:
         return f'/{m.group(1)}/{m.group(2)}'
-    if stem.startswith('Content/'):
-        return '/Game/' + stem[len('Content/'):]
     return None
 
 
@@ -114,7 +119,10 @@ def p4_rel(root, depot):
         return None
     if not lines:
         return None
-    rel = os.path.relpath(lines[-1], root).replace('\\', '/')
+    try:
+        rel = os.path.relpath(lines[-1], root).replace('\\', '/')
+    except ValueError:  # mapped to another drive, so outside the project
+        return None
     return None if rel.startswith('..') or os.path.isabs(rel) else rel
 
 
@@ -204,9 +212,12 @@ def export_command(editor, uproject, manifest):
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bp_export.py')
     # UE reads -script="<file> <args>" from the raw command line, so build the
     # string by hand. A list would quote the whole switch and lose the argument.
+    # The plugin takes the file up to ".py" and splits the rest into arguments
+    # with FParse::Token, which honors quotes. So the manifest goes in \"...\",
+    # or a path with a space (Documents/Unreal Projects) becomes two arguments.
     fwd = lambda p: p.replace('\\', '/')
     return (f'"{editor or "UnrealEditor-Cmd.exe"}" "{uproject}" -run=pythonscript '
-            f'-script="{fwd(script)} {fwd(manifest)}" -EnablePlugins=PythonScriptPlugin '
+            f'-script="{fwd(script)} \\"{fwd(manifest)}\\"" -EnablePlugins=PythonScriptPlugin '
             '-unattended -nop4 -nosplash -NullRHI -stdout')
 
 
@@ -292,13 +303,18 @@ def prepare_assets(argv=None):
         if not editor:
             sys.exit('UnrealEditor-Cmd.exe not found. Pass --editor.')
         with open(os.path.join(out, 'export.log'), 'wb') as log:
-            rc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT).returncode
+            rc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, creationflags=NO_WINDOW).returncode
         print(f'export finished with exit code {rc}, log in {os.path.join(out, "export.log")}')
     else:
         print('Run: ' + cmd)
 
 
 def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):  # a cp1252 console can't print every asset name
+        try:
+            stream.reconfigure(errors='replace')
+        except (AttributeError, ValueError):
+            pass
     try:
         prepare_assets(argv)
     except RuntimeError as e:  # a failed p4 or git call names its command and stderr

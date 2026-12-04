@@ -31,6 +31,7 @@ import hashlib
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -41,12 +42,15 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import diffview  # noqa: E402
 
-SHELL_TOOLS = {"Bash", "PowerShell", "powershell", "execute_terminal_command", "bash", "shell"}
+SHELL_TOOLS = {"Bash", "PowerShell", "powershell", "execute_terminal_command", "bash", "shell",
+               "write_bash", "write_powershell"}  # the last two send input to a running Copilot shell
 # Copilot CLI tools whose result.detailedContent is the applied unified diff.
 # Which one runs depends on the model: GPT seats patch, others edit and create.
 # view also returns a diff-shaped detailedContent, so the name gates it.
 COPILOT_PATCH_TOOLS = {"apply_patch", "edit", "create"}
 OUT_PARTS = ("saved", "smartdiff")
+STAMP = re.compile(r"\d{8}-\d{6}-\d{6}")  # an export folder's name, from main()'s stamp
+BACKUP_NAME = re.compile(r"[0-9A-Fa-f]{1,64}@v\d{1,9}")  # a file-history backup's name
 
 
 class EvidenceError(ValueError):
@@ -58,9 +62,9 @@ class EvidenceError(ValueError):
 def canonical(path, cwd):
     if os.name == "nt":
         path = path.replace("/", "\\")
-    if not os.path.isabs(path):
-        path = os.path.join(cwd, path)
-    return os.path.normpath(path)
+    # join keeps an absolute path, and on Windows gives a drive-less rooted one
+    # (\Projects\x) the working folder's drive, so both spellings are one file.
+    return os.path.normpath(os.path.join(cwd, path))
 
 
 def key(path):
@@ -109,6 +113,24 @@ def replay(before, section):
     return "\n".join(lines)
 
 
+def string_edit(before, old, new, replace_all=False):
+    """An Edit applied the way the tool applies it: old replaced by new, once
+    unless replace_all. The record's strings keep tabs and the final newline,
+    which its structuredPatch doesn't (it writes a leading tab as two spaces).
+    None when they don't apply cleanly, so the caller can try the patch."""
+    if not isinstance(old, str) or not isinstance(new, str):
+        return None
+    old, new = normalize(old), normalize(new)
+    if old == "":  # an Edit with no old string creates the file
+        return new if not before else None
+    if before is None:
+        return None
+    count = before.count(old)
+    if count == 0 or (count > 1 and not replace_all):
+        return None
+    return before.replace(old, new) if replace_all else before.replace(old, new, 1)
+
+
 def structured_hunks(patch):
     """Claude Code's structuredPatch (jsdiff) as replay() hunks."""
     hunks = []
@@ -130,8 +152,18 @@ def structured_hunks(patch):
 
 # ------------------------------------------------------------------ Copilot CLI
 
+def obj(value):
+    """A record field that should be an object, or {} when it isn't. Session
+    records are written by tools, so every nested field is checked once here."""
+    return value if isinstance(value, dict) else {}
+
+
+def opt_str(value):
+    return value if isinstance(value, str) else None
+
+
 def copilot_human(event):
-    data = event.get("data", {})
+    data = obj(event.get("data"))
     text = data.get("content", "")
     if event.get("type") != "user.message" or data.get("source") or not isinstance(text, str) or not text.strip():
         return False
@@ -141,19 +173,21 @@ def copilot_human(event):
 def copilot_events(raw):
     out = []
     for e in raw:
-        kind, data, ts = e.get("type"), e.get("data", {}), e.get("timestamp", "")
+        kind, data, ts = e.get("type"), obj(e.get("data")), opt_str(e.get("timestamp")) or ""
         if kind == "user.message":
             if copilot_human(e):
-                out.append({"kind": "human", "id": e["id"], "ts": ts, "text": data["content"], "raw": e})
+                out.append({"kind": "human", "id": opt_str(e.get("id")), "ts": ts, "text": data["content"], "raw": e})
             elif str(data.get("source", "")).startswith("agent-") and data.get("content"):
                 out.append({"kind": "subprompt", "ts": ts, "text": data["content"], "raw": e})
         elif kind == "assistant.message" and data.get("phase") in (None, "commentary", "final", "final_answer") and data.get("content"):
             out.append({"kind": "say", "ts": ts, "text": data["content"], "raw": e})
         elif kind == "tool.execution_start":
-            out.append({"kind": "call", "ts": ts, "id": data.get("toolCallId"), "name": data.get("toolName", "unknown"),
-                        "input": data.get("arguments", {}), "raw": e})
+            args = data.get("arguments", {})
+            out.append({"kind": "call", "ts": ts, "id": opt_str(data.get("toolCallId")),
+                        "name": opt_str(data.get("toolName")) or "unknown",
+                        "input": args if isinstance(args, (dict, str)) else {}, "raw": e})
         elif kind == "tool.execution_complete":
-            out.append({"kind": "result", "ts": ts, "id": data.get("toolCallId"), "error": not data.get("success", False),
+            out.append({"kind": "result", "ts": ts, "id": opt_str(data.get("toolCallId")), "error": not data.get("success", False),
                         "content": data.get("result"), "fault": data.get("error"), "raw": e})
         else:
             out.append({"kind": "other", "ts": ts, "raw": e})
@@ -227,10 +261,10 @@ class CopilotSession:
 
     def __init__(self, folder):
         self.folder = folder
-        raw = [json.loads(line) for line in diffview.split_lines((folder / "events.jsonl").read_text(encoding="utf-8"))
-               if line.strip()]
+        raw = load_jsonl(folder / "events.jsonl")  # the live session may be mid-write on its last line
         self.events = copilot_events(raw)
-        self.cwd = next((e.get("data", {}).get("context", {}).get("cwd") for e in raw if e.get("type") == "session.start"), None)
+        self.cwd = next((opt_str(obj(obj(e.get("data")).get("context")).get("cwd"))
+                         for e in raw if e.get("type") == "session.start"), None)
         if not self.cwd:
             raise EvidenceError("Session working directory is missing.")
         self.root = folder / "rewind-file-snapshots"
@@ -243,21 +277,23 @@ class CopilotSession:
         if index.get("schema", index.get("version", index.get("schemaVersion"))) != 1:
             raise EvidenceError("Unsupported rewind snapshot schema.")
         by_event = {s["eventId"]: s for s in index["snapshots"]}
-        calls = {e["id"]: e for e in self.events if e["kind"] == "call"}
+        calls = {e["id"]: e for e in self.events if e["kind"] == "call" and e["id"]}  # no id, no pairing
         out, warnings = Comparisons(), []
         for message, interval in selected:
             entries = by_event.get(message["id"], {}).get("files", {})
             entries = {key(canonical(v.get("path", k), self.cwd)): v for k, v in entries.items()}
             changes, failed = {}, set()
             for event in interval:
-                if event["kind"] != "result" or event["error"]:
+                if event["kind"] != "result":
                     continue
                 call = calls.get(event["id"], {})
                 name = call.get("name", "").replace("functions.", "").replace("rider-", "")
-                if name not in COPILOT_PATCH_TOOLS:
+                if event["error"] and name not in SHELL_TOOLS:  # a failed command may still have changed files
+                    continue
+                if name not in COPILOT_PATCH_TOOLS or event["error"]:
                     if name in SHELL_TOOLS:
                         warnings.append(f"{message['id']}: Shell commands ran. Only recorded patch edits are attributed, so command-driven edits may be missing.")
-                    elif event["raw"].get("data", {}).get("fileEdits") or name in {"create_new_file", "replace_string_in_file", "edit_file", "reformat_file"}:
+                    elif obj(event["raw"].get("data")).get("fileEdits") or name in {"create_new_file", "replace_string_in_file", "edit_file", "reformat_file"}:
                         warnings.append(f"{message['id']}: {name} has no supported attribution evidence.")
                     continue
                 result = event["content"]
@@ -320,28 +356,48 @@ def claude_human(e):
     if e.get("isSidechain") or e.get("isMeta") or e.get("isCompactSummary"):
         return None
     if e.get("type") == "attachment":
-        a = e.get("attachment") or {}
+        a = obj(e.get("attachment"))
         if a.get("type") != "queued_command" or a.get("commandMode", "prompt") != "prompt":
             return None
-        if not (a.get("humanTurn") or (a.get("origin") or {}).get("kind") == "human"):
+        if not (a.get("humanTurn") or obj(a.get("origin")).get("kind") == "human"):
             return None
         text = text_of(a.get("prompt"))
         return text if text.strip() else None
     if e.get("type") != "user":
         return None
-    content = (e.get("message") or {}).get("content")
+    content = obj(e.get("message")).get("content")
     if isinstance(content, list) and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
         return None
     text = text_of(content)
     if not text.strip():
-        return None
-    origin = (e.get("origin") or {}).get("kind")
+        # A pasted image with no words is still a message the person sent.
+        if isinstance(content, list) and any(isinstance(b, dict) and b.get("type") == "image" for b in content):
+            text = "[image]"
+        else:
+            return None
+    origin = obj(e.get("origin")).get("kind")
     if origin is not None:
         return text if origin == "human" else None
-    if text.lstrip().startswith(("<local-command", "<task-notification", "<system-reminder", "[Request interrupted",
-                                 "This session is being continued")):
-        return None
+    head = text.lstrip()
+    if head.startswith(("<local-command", "<task-notification", "<system-reminder", "[Request interrupted",
+                        "This session is being continued", "<bash-input", "<bash-stdout", "<bash-stderr")):
+        return None  # bash-*: the person's own `!` command, not a prompt
+    command = re.match(r"<command-(?:name|message)>/?([\w:-]+)", head)
+    if command and command.group(1).lower() in NO_WORK_COMMANDS:
+        return None  # /model, /clear and the like start no agent work
     return text
+
+
+# Built-in slash commands that change a setting or show something and never
+# start agent work. A command that does start work (/goal, a skill) is a prompt.
+NO_WORK_COMMANDS = {
+    "model", "effort", "fast", "clear", "compact", "config", "cost", "usage", "status", "context", "help",
+    "login", "logout", "permissions", "resume", "theme", "vim", "exit", "quit", "doctor", "mcp", "hooks",
+    "agents", "ide", "terminal-setup", "statusline", "keybindings", "rename", "release-notes", "bug",
+    "feedback", "export", "add-dir", "tasks", "todos", "privacy-settings", "upgrade", "output-style",
+    "memory", "plugin", "plugins", "skills", "sandbox", "remote-control", "rewind", "copy",
+    "reload-skills", "tui", "list-agents", "artifacts",
+}
 
 
 def load_jsonl(path):
@@ -349,34 +405,41 @@ def load_jsonl(path):
     for line in diffview.split_lines(path.read_text(encoding="utf-8")):
         if line.strip():
             try:
-                out.append(json.loads(line))
+                record = json.loads(line)
             except json.JSONDecodeError:
-                pass  # the session is still writing its last line
+                continue  # the session is still writing its last line
+            if isinstance(record, dict):
+                out.append(record)
     return out
 
 
 def claude_events(entries, side):
     out = []
     for e in entries:
-        ts = e.get("timestamp", "")
+        # Every field is typed here, so a record of the wrong shape can't reach
+        # the code that attributes edits. A bad call or result is a gap there.
+        ts = opt_str(e.get("timestamp")) or ""
         text = claude_human(e) if side == "main" else None
         if text is not None:
-            out.append({"kind": "human", "id": e.get("uuid"), "ts": ts, "text": text})
+            out.append({"kind": "human", "id": opt_str(e.get("uuid")), "ts": ts, "text": text})
             continue
-        msg = e.get("message") or {}
-        content = msg.get("content")
+        content = obj(e.get("message")).get("content")
         if e.get("type") == "assistant" and isinstance(content, list):
             for b in content:
-                if b.get("type") == "text" and b.get("text", "").strip():
+                if not isinstance(b, dict):
+                    continue
+                if b.get("type") == "text" and isinstance(b.get("text"), str) and b["text"].strip():
                     out.append({"kind": "say", "ts": ts, "text": b["text"], "side": side})
                 elif b.get("type") == "tool_use":
-                    out.append({"kind": "call", "ts": ts, "id": b.get("id"), "name": b.get("name", ""),
-                                "input": b.get("input", {}), "side": side})
+                    out.append({"kind": "call", "ts": ts, "id": opt_str(b.get("id")), "name": opt_str(b.get("name")) or "",
+                                "input": obj(b.get("input")), "side": side})
         elif e.get("type") == "user" and isinstance(content, list):
             results = [b for b in content if isinstance(b, dict) and b.get("type") == "tool_result"]
+            detail = e.get("toolUseResult")
             for b in results:
-                out.append({"kind": "result", "ts": ts, "id": b.get("tool_use_id"), "error": bool(b.get("is_error")),
-                            "content": b.get("content"), "detail": e.get("toolUseResult") if len(results) == 1 else None,
+                out.append({"kind": "result", "ts": ts, "id": opt_str(b.get("tool_use_id")), "error": bool(b.get("is_error")),
+                            "content": b.get("content"),
+                            "detail": detail if len(results) == 1 and isinstance(detail, dict) else None,
                             "side": side})
             if side != "main" and not results and text_of(content).strip():
                 out.append({"kind": "subprompt", "ts": ts, "text": text_of(content), "side": side})
@@ -396,67 +459,186 @@ class ClaudeSession:
         self.transcript = transcript
         self.sid = transcript.stem
         entries = load_jsonl(transcript)
-        self.cwd = next((e.get("cwd") for e in entries if e.get("cwd")), None)
+        self.cwd = next((e["cwd"] for e in entries if isinstance(e.get("cwd"), str) and e["cwd"]), None)
         if not self.cwd:
             raise EvidenceError("Session working directory is missing.")
         events = claude_events(entries, "main")
         # Subagent transcripts sit beside the main one. Their edits are the
         # agent's work too, placed on the timeline by timestamp.
         sub = transcript.with_suffix("") / "subagents"
+        backup_entries = list(entries)
         if sub.is_dir():
             for f in sorted(sub.glob("*.jsonl")):
-                events += claude_events(load_jsonl(f), f.stem)
+                sub_entries = load_jsonl(f)
+                events += claude_events(sub_entries, f.stem)
+                backup_entries += sub_entries  # a subagent's edits record their backups in its own file
             last = ""
             for e in events:  # carry a timestamp onto the rare entry with none
                 e["ts"] = e["ts"] or last
                 last = e["ts"]
             events.sort(key=lambda e: e["ts"])  # stable, so same-time entries keep file order
-        self.events = events
+        # A resumed subagent's file repeats results it already recorded. Count each once.
+        seen, unique = set(), []
+        for e in events:
+            if e["kind"] in ("call", "result") and e.get("id"):
+                if (e["kind"], e["id"]) in seen:
+                    continue
+                seen.add((e["kind"], e["id"]))
+            unique.append(e)
+        self.events = unique
+        for i, e in enumerate(self.events):
+            e["pos"] = i
         self.backups = []  # (key, time, backupFileName or None)
-        for e in entries:
+
+        def add_backup(path, b):
+            b = obj(b)
+            name, when = b.get("backupFileName"), opt_str(b.get("backupTime"))
+            # The name is joined onto the file-history folder, so only the shape
+            # Claude Code writes is used (0123456789abcdef@v2). Anything else, a
+            # path, .. or a device name like NUL, is no backup: a gap, never a read.
+            if not isinstance(path, str) or not path or not when or (
+                    name is not None and not (isinstance(name, str) and BACKUP_NAME.fullmatch(name))):
+                return
+            self.backups.append((key(canonical(path, self.cwd)), when, name))
+
+        for e in backup_entries:
             if e.get("type") == "file-history-snapshot":
-                for p, b in ((e.get("snapshot") or {}).get("trackedFileBackups") or {}).items():
-                    self.backups.append((key(canonical(p, self.cwd)), b.get("backupTime", ""), b.get("backupFileName")))
-            elif e.get("type") == "file-history-delta" and e.get("trackingPath"):
-                b = e.get("backup") or {}
-                self.backups.append((key(canonical(e["trackingPath"], self.cwd)), b.get("backupTime", ""), b.get("backupFileName")))
+                for p, b in obj(obj(e.get("snapshot")).get("trackedFileBackups")).items():
+                    add_backup(p, b)
+            elif e.get("type") == "file-history-delta":
+                add_backup(e.get("trackingPath"), e.get("backup"))
 
     def backup(self, k, before_ts):
-        """The file as backed up most recently before before_ts. None means absent."""
+        """(time, the file as backed up most recently before before_ts), or None
+        when no backup covers it. A backed-up None means the file was absent."""
         hits = sorted((t, name) for kk, t, name in self.backups if kk == k and t and t <= before_ts)
         if not hits:
-            raise EvidenceError("The edit record has no original file and no file-history backup covers it.")
-        name = hits[-1][1]
-        if name is None:
             return None
-        return normalize((claude_home() / "file-history" / self.sid / name).read_bytes())
+        t, name = hits[-1]
+        if name is None:
+            return t, None
+        return t, normalize((claude_home() / "file-history" / self.sid / name).read_bytes())
+
+    def prior(self, k, event):
+        """The file just before an edit whose record has no originalFile: the
+        newer of the agent's own last edit to it anywhere in the session and the
+        newest file-history backup. A backup taken before that edit would drop it."""
+        own = None
+        for pos, ts, after in self.history.get(k, ()):
+            if pos >= event["pos"]:
+                break
+            own = (ts, after)
+        saved = self.backup(k, event["ts"])
+        if own is None and saved is None:
+            raise EvidenceError("The edit record has no original file and no file-history backup covers it.")
+        if own is None or (saved is not None and saved[0] > own[0]):
+            return saved[1]
+        return own[1]
+
+    def edit(self, name, d, call, before):
+        """The file after one Edit, Write or MultiEdit, given the file before it.
+        A record of the wrong shape is a gap in the evidence, never a crash."""
+        try:
+            return self._edit(name, d, call, before)
+        except EvidenceError:
+            raise  # a ValueError too, and its message already names the gap
+        except (TypeError, AttributeError, KeyError, ValueError, IndexError) as error:
+            raise EvidenceError(f"The {name} record has an unexpected shape ({type(error).__name__}).") from error
+
+    def _edit(self, name, d, call, before):
+        inp = call.get("input") or {}
+        if not isinstance(inp, dict):
+            raise EvidenceError(f"The {name} record's input isn't an object.")
+        if name == "Write":
+            content = d.get("content", inp.get("content"))
+            if not isinstance(content, str):
+                raise EvidenceError("Write record has no content.")
+            return normalize(content)
+        if name == "MultiEdit":
+            after = before
+            for one in inp.get("edits") or []:
+                after = string_edit(after, one.get("old_string"), one.get("new_string"), one.get("replace_all", False)) \
+                    if isinstance(one, dict) and after is not None else None
+            if after is not None and inp.get("edits"):
+                return after
+        else:
+            after = string_edit(before, d.get("oldString", inp.get("old_string")),
+                                d.get("newString", inp.get("new_string")),
+                                d.get("replaceAll", inp.get("replace_all", False)))
+            if after is not None:
+                return after
+        section = {"added": False, "deleted": False, "hunks": structured_hunks(d.get("structuredPatch") or [])}
+        return replay(before, section) if section["hunks"] else before
+
+    def learn(self):
+        """Every file's after-image at each agent edit, the whole session through,
+        so an edit with no originalFile starts from the agent's own last edit."""
+        calls = {e["id"]: e for e in self.events if e["kind"] == "call" and e["id"]}  # no id, no pairing
+        self.history, last = {}, {}
+        for event in self.events:
+            if event["kind"] != "result" or event["error"]:
+                continue
+            call = calls.get(event["id"], {})
+            name, d = call.get("name", ""), event.get("detail")
+            if name not in ("Edit", "Write", "MultiEdit") or not isinstance(d, dict):
+                continue
+            raw_path = d.get("filePath") or (call.get("input") or {}).get("file_path")
+            if not isinstance(raw_path, str) or not raw_path:
+                continue
+            k = key(canonical(raw_path, self.cwd))
+            try:
+                original = d.get("originalFile", d.get("originalFileContents"))
+                if name == "Write" and d.get("type") == "create":
+                    before = None
+                elif isinstance(original, str):
+                    before = normalize(original)
+                elif k in last:
+                    before = last[k]
+                else:
+                    saved = self.backup(k, event["ts"])
+                    if saved is None:
+                        continue
+                    before = saved[1]
+                after = self.edit(name, d, call, before)
+            except (EvidenceError, OSError, UnicodeError):
+                last.pop(k, None)  # unknown from here until a record says again
+                continue
+            last[k] = after
+            self.history.setdefault(k, []).append((event["pos"], event["ts"], after))
 
     def extract(self, selected, generated):
-        calls = {e["id"]: e for e in self.events if e["kind"] == "call"}
+        calls = {e["id"]: e for e in self.events if e["kind"] == "call" and e["id"]}  # no id, no pairing
         out, warnings = Comparisons(), []
         self.assets = AssetChanges()
+        self.learn()
         for message, interval in selected:
             chains, failed, shell = {}, set(), False
             for event in interval:
-                if event["kind"] != "result" or event["error"]:
+                if event["kind"] != "result":
                     continue
                 call = calls.get(event["id"], {})
                 name = call.get("name", "")
-                if name in SHELL_TOOLS:
+                if name in SHELL_TOOLS:  # a command that failed may still have changed files
                     shell = True
+                    continue
+                if event["error"]:
                     continue
                 if name == "NotebookEdit":
                     warnings.append(f"{message['id']}: NotebookEdit has no supported attribution evidence.")
                     continue
                 if name.startswith("mcp__"):
-                    for package in saved_packages(event):
+                    packages = saved_packages(event)
+                    for package in packages:
                         self.assets.add(package, message["id"])
+                    if not packages and mcp_may_write(name, call.get("input")):
+                        warnings.append(f"{message['id']}: {name} may have changed files, and its result has "
+                                        "no record of what changed, so those changes aren't attributed.")
                     continue
                 if name not in ("Edit", "Write", "MultiEdit"):
                     continue
                 d = event.get("detail")
                 raw_path = (d or {}).get("filePath") or (call.get("input") or {}).get("file_path")
-                if not raw_path:
+                if not isinstance(raw_path, str) or not raw_path:
                     warnings.append(f"{message['id']}: {name} result names no file.")
                     continue
                 path = canonical(raw_path, self.cwd)
@@ -466,25 +648,14 @@ class ClaudeSession:
                 try:
                     if not isinstance(d, dict):
                         raise EvidenceError(f"{name} result carries no file record.")
-                    original = d.get("originalFile")
-                    if name == "Write":
-                        if d.get("type") == "create":
-                            before = None
-                        elif isinstance(original, str):
-                            before = normalize(original)
-                        else:
-                            before = chains[k][-1][2] if k in chains else self.backup(k, event["ts"])
-                        content = d.get("content", (call.get("input") or {}).get("content"))
-                        if not isinstance(content, str):
-                            raise EvidenceError("Write record has no content.")
-                        after = normalize(content)
+                    original = d.get("originalFile", d.get("originalFileContents"))
+                    if name == "Write" and d.get("type") == "create":
+                        before = None
+                    elif isinstance(original, str):
+                        before = normalize(original)
                     else:
-                        if isinstance(original, str):
-                            before = normalize(original)
-                        else:
-                            before = chains[k][-1][2] if k in chains else self.backup(k, event["ts"])
-                        section = {"added": False, "deleted": False, "hunks": structured_hunks(d.get("structuredPatch") or [])}
-                        after = replay(before, section) if section["hunks"] else before
+                        before = chains[k][-1][2] if k in chains else self.prior(k, event)
+                    after = self.edit(name, d, call, before)
                     if d.get("userModified"):
                         warnings.append(f"{path}: The edit was changed by hand before it applied, so it isn't all agent work.")
                     segs = chains.setdefault(k, [])
@@ -536,6 +707,19 @@ class Comparisons:
         return [f"{c['path']}: The file changed between two agent edits, outside the recorded edits. "
                 "The comparison runs from before the first agent edit to after the last, so that change is included."
                 for c in self.list if c["gaps"] and c["before"] != c["after"]]
+
+
+MCP_WRITE_VERB = re.compile(r"(write|edit|create|replace|move|delete|remove|rename|patch|save|update|apply|insert|append)",
+                            re.IGNORECASE)
+PATH_KEYS = ("path", "paths", "file", "files", "file_path", "filePath", "filename", "destination", "source", "target")
+
+
+def mcp_may_write(name, inp):
+    """An MCP tool whose name says it changes something and whose input names
+    a file. Its edits leave no record trail can replay, so the range is partial.
+    A tool that names no file (create_issue) changes nothing here."""
+    tool = name.split("__")[-1]
+    return bool(MCP_WRITE_VERB.search(tool)) and isinstance(inp, dict) and any(k in inp for k in PATH_KEYS)
 
 
 def saved_packages(event):
@@ -604,9 +788,15 @@ class AssetChanges:
                 for a in self.list if a["gaps"] and a["before"] != a["after"]]
 
 
+def is_remote(path):
+    """A UNC or device path. Touching one makes a network connection, so a
+    path from a tool's result that looks like one is never opened."""
+    return path.replace("\\", "/").startswith("//")
+
+
 def find_uproject(*starts):
     for start in starts:
-        if not start:
+        if not isinstance(start, str) or not start or is_remote(start):
             continue
         for d in [Path(start)] + list(Path(start).parents):
             hits = sorted(d.glob("*.uproject")) if d.is_dir() else []
@@ -623,7 +813,8 @@ def stage_assets(assets, folder, uproject):
     src = folder / "src"
     (src / "new").mkdir(parents=True, exist_ok=True)
     root = Path(uproject).parent
-    store = (root / "Saved" / "Aethyr" / "Changes" / "blobs").resolve()
+    store_path = Path(os.path.abspath(root / "Saved" / "Aethyr" / "Changes" / "blobs"))
+    store = store_path.resolve()
     entries, skipped, warnings = [], [], []
     for a in assets:
         file = a.get("file")
@@ -658,9 +849,17 @@ def stage_assets(assets, folder, uproject):
                 if a[side] is None:
                     continue
                 blob = a.get(side + "_blob")
-                if not blob:
-                    raise EvidenceError(f"The {side} image has no blob.")
-                # The path comes from a tool's result, so only the blob store is read.
+                if not isinstance(blob, str) or not blob or "\0" in blob:
+                    raise EvidenceError(f"The {side} image has no blob path.")
+                # The path comes from a tool's result, so only the blob store is read. The
+                # check on the text comes first, so a UNC path is refused without being opened.
+                # The check after resolve() catches a link inside the store that points out.
+                # Aethyr may spell the project the way it resolves (a junction, a subst
+                # drive), so the text may sit under either spelling of the store.
+                lexical = Path(os.path.abspath(os.path.join(root, blob)))
+                if is_remote(blob) or not (lexical.is_relative_to(store_path) or lexical.is_relative_to(store)):
+                    raise EvidenceError(f"The {side} blob isn't in Aethyr's blob store "
+                                        "(Saved/Aethyr/Changes/blobs), so it wasn't read.")
                 path = (root / blob).resolve()
                 if not path.is_relative_to(store):
                     raise EvidenceError(f"The {side} blob isn't in Aethyr's blob store "
@@ -712,13 +911,37 @@ def export_assets(folder, uproject, editor=None, timeout=None):
     timeout = timeout or EDITOR_TIMEOUT
     try:
         with open(folder / "export.log", "wb") as log:
-            subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return (f"The headless editor was still running after {timeout} seconds, so it was stopped and the "
-                "assets weren't exported. export.log has what it wrote.")
+            # Its own process group off Windows, so a timeout can stop what it started too.
+            proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=os.name != "nt",
+                                    creationflags=diffview.NO_WINDOW)
+            try:
+                proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                stop_tree(proc)
+                return (f"The headless editor was still running after {timeout} seconds, so it was stopped and "
+                        "the assets weren't exported. export.log has what it wrote.")
     except OSError as error:  # a missing --editor, or any run off Windows
         return f"The headless editor didn't start ({error}), so the assets weren't exported. Pass --editor."
     return None
+
+
+def stop_tree(proc):
+    """Stop a process and everything it started."""
+    if os.name == "nt":
+        # By full path, so a taskkill.exe in the working folder never runs instead.
+        taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
+        try:
+            subprocess.run([taskkill, "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=60,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+    proc.kill()
+    proc.wait()
 
 
 def select_messages(events, request_id=None, count=1, whole=False):
@@ -839,7 +1062,7 @@ def revision_label(paths):
             if (d / ".git").exists():
                 git = diffview.find_tool("git", str(d))
                 r = subprocess.run([git, "-C", str(d), "rev-parse", "--short", "HEAD"], capture_output=True,
-                                   text=True) if git else None
+                                   text=True, creationflags=diffview.NO_WINDOW) if git else None
                 if r is not None and r.returncode == 0 and r.stdout.strip():
                     found = f"git {r.stdout.strip()}"
                 break
@@ -873,13 +1096,13 @@ def under(path, cwd):
 
 def render_html(comparisons, title, notes, all_files, review=(), cwd=None, warnings=(), assets=None):
     base = cwd or os.getcwd()
-    files, paths = [], []
+    files, paths, hidden = [], [], []
     for index, item in enumerate(comparisons):
         path = item["path"]
         if not all_files:
-            if os.path.splitext(path)[1].lower() not in SOURCE_EXT or GENERATED_DIRS.intersection(under(path, base)):
-                continue
-            if Path(path).name.lower().endswith((".generated.h", ".gen.cpp")):
+            if (os.path.splitext(path)[1].lower() not in SOURCE_EXT or GENERATED_DIRS.intersection(under(path, base))
+                    or Path(path).name.lower().endswith((".generated.h", ".gen.cpp"))):
+                hidden.append(path.replace("\\", "/"))
                 continue
         before, after = item["before"] or "", item["after"] or ""
         before_lines = [line + "\n" for line in diffview.split_lines(before)]
@@ -899,10 +1122,14 @@ def render_html(comparisons, title, notes, all_files, review=(), cwd=None, warni
         f.before_lines = diffview.split_lines(before)
         f.after_lines = diffview.split_lines(after)
         f.gapped = bool(item.get("gaps"))
+        # The record says whether the file existed, so a file emptied or filled
+        # isn't read as deleted or added from its one hunk.
         if item["before"] is None:
             f.status = "added"
         elif item["after"] is None:
             f.status = "deleted"
+        else:
+            f.status = "modified"
         files.append(f)
         paths.append(path)
     if assets and assets["entries"]:
@@ -916,7 +1143,7 @@ def render_html(comparisons, title, notes, all_files, review=(), cwd=None, warni
                 f.status, f.binary = entry["status"], True
                 files.append(f)
     unmatched = diffview.attach_review(files, list(review))
-    return diffview.render(files, title, notes, 800, revision_label(paths), unmatched, warnings)
+    return diffview.render(files, title, notes, 800, revision_label(paths), unmatched, warnings, hidden)
 
 
 def export(comparisons, output, boundary, warnings, selected=(), html_page=False, title="Agent changes",
@@ -926,7 +1153,7 @@ def export(comparisons, output, boundary, warnings, selected=(), html_page=False
     staged = None
     if assets:
         named = uproject or find_uproject(cwd)
-        uproject = named or find_uproject(*(os.path.dirname(a.get("file") or "") for a in assets))
+        uproject = named or find_uproject(*(os.path.dirname(a["file"]) for a in assets if isinstance(a.get("file"), str)))
         if uproject is None:
             warnings.append("Unreal assets were saved, but no .uproject was found for them. Pass --project.")
         else:
@@ -994,6 +1221,7 @@ def default_out(cwd):
 
 
 def main(argv=None):
+    diffview.safe_console()
     ap = argparse.ArgumentParser(description="Export only the agent's own edits from a session.")
     ap.add_argument("--session", help="Claude Code transcript (.jsonl) or Copilot CLI session folder")
     scope = ap.add_mutually_exclusive_group()
@@ -1021,8 +1249,16 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.messages is not None and a.messages < 1:
         ap.error("--messages must be positive")
+    def read(step, *args):
+        # A record shape the readers don't type surfaces here. It's named as the
+        # session's, and only for reading the session, never for the inputs or page.
+        try:
+            return step(*args)
+        except (TypeError, AttributeError, IndexError) as error:
+            raise EvidenceError(f"a session record has an unexpected shape ({type(error).__name__}: {error})") from error
+
     try:
-        session = open_session(a.session)
+        session = read(open_session, a.session)
         if a.list_messages:
             msgs = [{"id": e["id"], "text": e["text"][:180]} for e in session.events if e["kind"] == "human"]
             print(json.dumps(msgs[-30:], indent=2, ensure_ascii=False))
@@ -1033,11 +1269,15 @@ def main(argv=None):
         out_root = key(str(output.parent))
 
         def generated(path):
+            # An earlier export: a stamped folder under --out. Only the stamp folder
+            # counts, so --out at or above the working folder doesn't hide every edit.
             k = key(path)
+            if k.startswith(out_root + os.sep) and STAMP.fullmatch(k[len(out_root) + 1:].split(os.sep)[0]):
+                return True
             parts = [p.lower() for p in Path(path).parts]
-            return k.startswith(out_root + os.sep) or any(parts[i:i + 2] == list(OUT_PARTS) for i in range(len(parts)))
+            return any(parts[i:i + 2] == list(OUT_PARTS) for i in range(len(parts)))
 
-        comparisons, warnings = session.extract(selected, generated)
+        comparisons, warnings = read(session.extract, selected, generated)
         warnings = list(dict.fromkeys(warnings))
         notes = diffview.load_notes(a.notes) if a.notes else {}
         review = diffview.load_review(a.review) if a.review else []

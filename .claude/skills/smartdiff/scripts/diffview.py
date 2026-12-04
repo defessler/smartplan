@@ -59,6 +59,7 @@ FORMAT_SPEC = re.compile(r'%(?:\d+\$)?[-+#0]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|l
 PREPROC_CONDITION = re.compile(r'^\s*#\s*(?:if|elif)\b')
 PREPROC_DEFINED = re.compile(r'\bdefined\b')
 ASSET_EXT = ('.uasset', '.umap')
+NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)  # git gets no console window of its own
 # File-type badges in each file header, next to the Blueprint one.
 LANG_NAME = {**dict.fromkeys(('.h', '.hpp', '.hh', '.hxx', '.inl', '.c', '.cc', '.cpp', '.cxx'), 'C++'),
              '.c': 'C', '.cs': 'C#', '.ush': 'HLSL', '.usf': 'HLSL', '.hlsl': 'HLSL',
@@ -74,6 +75,8 @@ class FileDiff:
     def __init__(self, old=None, new=None):
         self.old, self.new = old, new
         self.status, self.binary = 'modified', False
+        self.mode = None  # (old mode, new mode) when git reports a mode change
+        self.git = False  # began with a `diff --git` line, which states adds and deletes itself
         self.hunks, self.adds, self.dels, self.mods = [], 0, 0, 0
         self.bp = None  # Blueprint diff sections, when --blueprints covers this file
         self.review, self.placed = [], set()  # review findings, and which ones sit on a shown line
@@ -122,6 +125,9 @@ def load_notes(path):
         notes = json.load(fh)
     if not isinstance(notes, dict):
         raise ValueError(f'{path} must hold a JSON object of per-file notes.')
+    for name, note in notes.items():
+        if not isinstance(note, str):
+            raise ValueError(f'{path}: the note for {name!r} must be text.')
     return notes
 
 
@@ -151,6 +157,16 @@ def unquote_path(p):
 def header_names(rest):
     """Old and new names from the text after `diff --git `, without their a/ and b/
     prefixes. Git C-quotes a name that holds unusual bytes, so either can arrive quoted."""
+    # A file that keeps its name writes it twice, which settles where the
+    # halves split even when the name holds " b/" or there's no prefix at all
+    # (--no-prefix).
+    n = len(rest) // 2
+    if len(rest) % 2 and rest[n] == ' ':
+        left, right = rest[:n], rest[n + 1:]
+        if left.startswith('a/') and right.startswith('b/') and left[2:] == right[2:]:
+            return left[2:], right[2:]
+        if left == right:
+            return left, right
     m = re.match(rf'({QUOTED_NAME}) ({QUOTED_NAME}|.+)$', rest) or re.match(rf'(.+?) ({QUOTED_NAME})$', rest)
     if m:
         old, new = (unquote_path(x) for x in m.groups())
@@ -174,20 +190,34 @@ def parse(text):
     def start(old=None, new=None, git=False):
         nonlocal cur, hunk, from_git
         cur, hunk, from_git = FileDiff(old, new), None, git
+        cur.git = git
         files.append(cur)
 
-    for raw in split_lines(text):
+    def add(tag, line):
+        # Each line keeps what the page can't show: whether it ended in CR,
+        # and its tabs. A change in only those still gets a label (rows_for).
+        cr = line.endswith('\r')
+        body = line[:-1] if cr else line
+        hunk['lines'].append((tag, body.expandtabs(4)))
+        hunk['raw'].append((body, cr))
+
+    for line in split_lines(text, keepends=True):
+        line = line[:-1] if line.endswith('\n') else line
+        raw = line[:-1] if line.endswith('\r') else line
         if hunk is not None and (orem > 0 or nrem > 0):
-            tag, body = raw[:1], raw[1:].expandtabs(4)
+            tag = raw[:1]
             if tag in (' ', ''):
-                hunk['lines'].append((' ', body)); orem -= 1; nrem -= 1; continue
+                add(' ', line[1:]); orem -= 1; nrem -= 1; continue
             if tag == '-':
-                hunk['lines'].append(('-', body)); orem -= 1; cur.dels += 1; continue
+                add('-', line[1:]); orem -= 1; cur.dels += 1; continue
             if tag == '+':
-                hunk['lines'].append(('+', body)); nrem -= 1; cur.adds += 1; continue
+                add('+', line[1:]); nrem -= 1; cur.adds += 1; continue
             if tag == '\\':
+                hunk['noeol'].add(len(hunk['lines']) - 1)
                 continue
         if raw.startswith('\\'):
+            if hunk is not None and hunk['lines']:  # the marker after a hunk's last line
+                hunk['noeol'].add(len(hunk['lines']) - 1)
             continue
         if raw.startswith('diff --git '):
             start(*header_names(raw[len('diff --git '):]), git=True)
@@ -195,23 +225,27 @@ def parse(text):
             # `p4 diff -du` writes "==== //depot/f#3 - <local> ====". `p4 describe
             # -du` writes "==== //depot/f#3 (text) ====", with no ---/+++ lines
             # after it, so this header is the only place its name appears.
-            m = re.match(r'^==== (.+?)#\d+ - (.+?) ====', raw) or \
-                re.match(r'^==== (.+?)(?:#\d+)? \(([\w+]+)\) ====\s*$', raw)
+            m = re.match(r'^==== (.+?)#\d+ - (.+?) ====', raw)
+            described = None if m else re.match(r'^==== (.+?)(?:#\d+)? \(([\w+]+)\) ====\s*$', raw)
+            m = m or described
             start(m.group(1), m.group(1)) if m else start()
-            if '(binary)' in raw or raw.rstrip().endswith('binary') or \
-                    (m and ' - ' not in raw and 'binary' in m.group(2)):
+            if '(binary)' in raw or raw.rstrip().endswith('binary') or (described and 'binary' in described.group(2)):
                 cur.binary = True
         elif raw.startswith('--- ') or raw.startswith('+++ '):
             if cur is None or cur.hunks:
                 start()
             # The ---/+++ names win over a `diff --git` line, which splits wrongly
             # when a path holds " b/". A p4 header's own names stay as they are.
+            # With --no-prefix a real a/ folder isn't a prefix: the header's name says so.
             p = clean_path(raw[4:])
+            whole = unquote_path(raw[4:].split('\t')[0].strip())
             if raw[0] == '-':
                 if p is None: cur.status = 'added'
+                elif from_git and cur.old == whole: pass
                 elif from_git or cur.old is None: cur.old = p
             else:
                 if p is None: cur.status = 'deleted'
+                elif from_git and cur.new == whole: pass
                 elif from_git or cur.new is None: cur.new = p
         elif raw.startswith('@@'):
             m = HUNK_RE.match(raw)
@@ -220,17 +254,41 @@ def parse(text):
             if cur is None:
                 start()
             a, b, c, d, ctx = m.groups()
-            hunk = {'os': int(a), 'oc': int(b or 1), 'ns': int(c), 'nc': int(d or 1),
-                    'ctx': ctx.strip().expandtabs(4), 'lines': []}
+            hunk = {'os': int(a), 'oc': int(b if b is not None else 1), 'ns': int(c),
+                    'nc': int(d if d is not None else 1), 'ctx': ctx.strip().expandtabs(4), 'lines': [],
+                    'raw': [], 'noeol': set()}
             orem, nrem = hunk['oc'], hunk['nc']
             cur.hunks.append(hunk)
+        elif raw.startswith('Binary files ') and raw.endswith(' differ'):
+            # git writes this inside a file's own header. `diff -r` writes it on its
+            # own, for a file that has no other header, so it starts that file.
+            names = re.match(r'^Binary files (.+) and (.+) differ$', raw)
+            if cur is None or not from_git or cur.hunks or cur.binary:
+                old, new = (clean_path(x) for x in names.groups()) if names else (None, None)
+                start(old, new)
+                cur.status = 'added' if old is None and new else 'deleted' if new is None and old else 'modified'
+            cur.binary = True
         elif cur is not None:
             if raw.startswith('new file mode'): cur.status = 'added'
             elif raw.startswith('deleted file mode'): cur.status = 'deleted'
-            elif raw.startswith('rename from '): cur.status, cur.old = 'renamed', raw[12:]
-            elif raw.startswith('rename to '): cur.new = raw[10:]
-            elif raw.startswith('Binary files') or raw.startswith('GIT binary patch'): cur.binary = True
-    return [f for f in files if f.hunks or f.binary or f.status != 'modified']
+            elif raw.startswith('old mode '): cur.mode = (raw[9:], (cur.mode or ('', ''))[1])
+            elif raw.startswith('new mode '): cur.mode = ((cur.mode or ('', ''))[0], raw[9:])
+            elif raw.startswith('rename from '): cur.status, cur.old = 'renamed', unquote_path(raw[12:])
+            elif raw.startswith('rename to '): cur.new = unquote_path(raw[10:])
+            elif raw.startswith('copy from '): cur.status, cur.old = 'copied', unquote_path(raw[10:])
+            elif raw.startswith('copy to '): cur.new = unquote_path(raw[8:])
+            elif raw.startswith('GIT binary patch'): cur.binary = True
+    for f in files:
+        # With no /dev/null name (`diff -ruN`, `p4 describe`), one hunk from or to
+        # nothing still says the file was added or deleted. git states both itself,
+        # so there the same hunk is a file emptied or an empty file filled.
+        if not f.git and f.status == 'modified' and len(f.hunks) == 1:
+            h = f.hunks[0]
+            if h['os'] == 0 and h['oc'] == 0 and h['nc']:
+                f.status = 'added'
+            elif h['ns'] == 0 and h['nc'] == 0 and h['oc']:
+                f.status = 'deleted'
+    return [f for f in files if f.hunks or f.binary or f.status != 'modified' or f.mode]
 
 
 # ---------------------------------------------------------------- Blueprints
@@ -435,28 +493,42 @@ def prop_list(props, limit=8):
 def graph_model(objs, gkey):
     nodes = {o['key']: o for o in objs.values() if o['parent'] == gkey}
     by_name = {o['name']: o for o in nodes.values()}
-    model, edges = {}, set()
+    model, edges, ids, pin_names = {}, set(), {}, {}
+    is_out = lambda p: p.get('Direction') in ('"EGPD_Output"', 'EGPD_Output')
     for o in nodes.values():
         nid = o['props'].get('NodeGuid', o['name'])
-        pins = {}
+        if nid in model:  # two nodes saved with one NodeGuid: keep both
+            nid = f'{nid}:{o["name"]}'
+        ids[o['name']] = nid
+        # A by-reference parameter has an input and an output pin of one name.
+        # The output gets " (out)", so neither hides the other's default or wires.
+        names, seen = {}, {}
         for p in o['pins']:
+            seen.setdefault(unq(p.get('PinName', '?')), set()).add(is_out(p))
+        for i, p in enumerate(o['pins']):
+            pn = unq(p.get('PinName', '?'))
+            names[i] = f'{pn} (out)' if is_out(p) and len(seen[pn]) > 1 else pn
+        pin_names[o['name']] = names
+        pins = {}
+        for i, p in enumerate(o['pins']):
             if p.get('bHidden') == 'True' and not p.get('LinkedTo'):
                 continue
-            pins[unq(p.get('PinName', '?'))] = p
+            pins[names[i]] = p
         model[nid] = {'title': node_title(o), 'cls': o['cls'], 'props': o['props'], 'pins': pins,
                       'pos': (o['props'].get('NodePosX'), o['props'].get('NodePosY')), 'name': o['name']}
     for o in nodes.values():
-        nid = o['props'].get('NodeGuid', o['name'])
-        for p in o['pins']:
-            if p.get('Direction') != '"EGPD_Output"' and p.get('Direction') != 'EGPD_Output':
+        nid = ids[o['name']]
+        for i, p in enumerate(o['pins']):
+            if not is_out(p):
                 continue
             for link in split_top(p.get('LinkedTo', '()').strip('()')):
                 parts = link.strip().rsplit(None, 1)  # a Control Rig node's name has spaces, a pin id never does
                 if len(parts) != 2 or parts[0] not in by_name:
                     continue
                 tgt = by_name[parts[0]]
-                tpin = next((unq(q.get('PinName', '?')) for q in tgt['pins'] if q.get('PinId') == parts[1]), '?')
-                edges.add((nid, unq(p.get('PinName', '?')), tgt['props'].get('NodeGuid', tgt['name']), tpin))
+                tpin = next((pin_names[tgt['name']][j] for j, q in enumerate(tgt['pins']) if q.get('PinId') == parts[1]),
+                            '?')
+                edges.add((nid, pin_names[o['name']][i], ids[tgt['name']], tpin))
     return model, edges
 
 
@@ -772,28 +844,45 @@ def diff_models(old, new, ev=None):
         for k in sorted((a['props'].keys() | b['props'].keys()) - NODE_NOISE):
             va, vb = a['props'].get(k, ''), b['props'].get(k, '')
             if va != vb:
-                changes.append(f'{E(k)}: <s>{E(short_val(va)) or "∅"}</s> → {E(short_val(vb)) or "∅"}')
+                sa, sb = change_vals(va, vb)
+                changes.append(f'{E(k)}: <s>{E(sa) or "∅"}</s> → {E(sb) or "∅"}')
         for pn in sorted(a['pins'].keys() | b['pins'].keys()):
             pa, pb = a['pins'].get(pn), b['pins'].get(pn)
             if a.get('wire_pins') and (pa is None or pb is None):
                 continue  # the wire rows already say it
-            if pa is None or pb is None or pin_default(pa) != pin_default(pb):
+            retyped = pa is not None and pb is not None and pin_type(pa) != pin_type(pb)
+            if pa is None or pb is None or pin_default(pa) != pin_default(pb) or retyped:
                 pins_changed.add(pn)
             if pa is None:
                 changes.append(f'pin <code>{E(pn)}</code> added' + set_to(pin_default(pb)))
             elif pb is None:
                 changes.append(f'pin <code>{E(pn)}</code> removed' + set_to(pin_default(pa)))
-            elif pin_default(pa) != pin_default(pb):
-                changes.append(f'<code>{E(pn)}</code>: <s>{E(short_val(pin_default(pa))) or "∅"}</s>'
-                               f' → {E(short_val(pin_default(pb))) or "∅"}')
+            else:
+                if retyped:  # a function or event parameter's type, say
+                    changes.append(f'<code>{E(pn)}</code> type <s>{E(pin_type(pa) or "∅")}</s>'
+                                   f' → {E(pin_type(pb) or "∅")}')
+                if pin_default(pa) != pin_default(pb):
+                    sa, sb = change_vals(pin_default(pa), pin_default(pb))
+                    changes.append(f'<code>{E(pn)}</code>: <s>{E(sa) or "∅"}</s> → {E(sb) or "∅"}')
         if changes:
             rows.append(('mod', f'Node <b>{E(b["title"])}</b>: ' + '; '.join(changes)))
             changed[nid] = (unescape(re.sub(r'<[^>]+>', '', '; '.join(changes))), pins_changed)
             ev.append(dict(node_ref(b, nid), kind='mod', what='node', detail=changed[nid][0]))
         elif a['pos'] != b['pos'] and not is_knot(a) and nid not in recreated:
             moved += 1
-    fmt = lambda e, ma_, mb_: (f'<b>{E(label(ma_, mb_, e[0]))}</b>.<code>{E(e[1])}</code> → '
-                               f'<b>{E(label(ma_, mb_, e[2]))}</b>.<code>{E(e[3])}</code>')
+    # Two nodes with one title (two Constants, two Prints) are told apart by
+    # their object names, so a wire moved from one to the other reads as a move.
+    titled = {}
+    for model in (ma, mb):
+        for nid, n in model.items():
+            titled.setdefault(n['title'], set()).add(nid)
+    shared = {t for t, ids in titled.items() if len(ids) > 1}
+
+    def who(m1, m2, nid):
+        n, t = m2.get(nid) or m1.get(nid), label(m1, m2, nid)
+        return f'{t} ({n["name"]})' if n and t in shared and n.get('name') else t
+    fmt = lambda e, ma_, mb_: (f'<b>{E(who(ma_, mb_, e[0]))}</b>.<code>{E(e[1])}</code> → '
+                               f'<b>{E(who(ma_, mb_, e[2]))}</b>.<code>{E(e[3])}</code>')
     wire_pos = lambda first, then: lambda e: (at(first if e[0] in first else then, e[0]), e[1],
                                               at(first if e[2] in first else then, e[2]), e[3])
     for e in sorted(kc['added'], key=wire_pos(mb, ma)):
@@ -1166,12 +1255,48 @@ def variables(objs):
     return out
 
 
-def var_type(s):
-    t = struct(s.get('VarType', '()'))
-    base = t.get('PinSubCategoryObject') and short_ref(t['PinSubCategoryObject']) or \
-        t.get('PinSubCategory') or t.get('PinCategory', '?')
+REF_KIND = {'softobject': 'soft object', 'class': 'class', 'softclass': 'soft class', 'interface': 'interface'}
+
+
+def type_name(t):
+    """A pin or variable type as the editor would name it, from the fields of
+    an FEdGraphPinType: Actor, Actor (soft object), Array<int>, Map<Name, real>."""
+    has = lambda k: t.get(k) not in (None, '', 'None')
+    cat = t.get('PinCategory') or '?'
+    base = short_ref(t['PinSubCategoryObject']) if has('PinSubCategoryObject') else \
+        t['PinSubCategory'] if has('PinSubCategory') else cat
+    if cat in REF_KIND and base != cat:
+        base = f'{base} ({REF_KIND[cat]})'
     cont = t.get('ContainerType')
+    if cont == 'Map':
+        v = struct(t.get('PinValueType') or '()')
+        value = type_name({'PinCategory': v.get('TerminalCategory'), 'PinSubCategory': v.get('TerminalSubCategory'),
+                           'PinSubCategoryObject': v.get('TerminalSubCategoryObject')})
+        return f'Map<{base}, {value}>'
     return f'{cont}<{base}>' if cont and cont != 'None' else base
+
+
+def var_type(s):
+    return type_name(struct(s.get('VarType', '()')))
+
+
+def pin_type(p):
+    """A pin's type from its PinType.* fields, or '' when it saved none."""
+    t = {k[len('PinType.'):]: unq(v) for k, v in p.items() if k.startswith('PinType.')}
+    return type_name(t) if t.get('PinCategory') else ''
+
+
+def change_vals(va, vb, limit=90):
+    """(old, new) as a row shows them. When shortening makes two different
+    values read the same (two paths ending in one name, a long value changed
+    past the cut), show the stretch where they differ instead."""
+    sa, sb = short_val(va, limit), short_val(vb, limit)
+    if sa != sb or va == vb:
+        return sa, sb
+    ra, rb = unq(va or ''), unq(vb or '')
+    i = next((k for k, (x, y) in enumerate(zip(ra, rb)) if x != y), min(len(ra), len(rb)))
+    cut = lambda s: ('…' if i > 30 else '') + s[max(0, i - 30):i + 50] + ('…' if len(s) > i + 50 else '')
+    return cut(ra), cut(rb)
 
 
 def prop_rows(pa, pb, skip):
@@ -1188,7 +1313,8 @@ def prop_rows(pa, pb, skip):
         elif vb is None:
             rows.append(('del', f'<code>{E(k)}</code> = {E(short_val(va))}'))
         else:
-            rows.append(('mod', f'<code>{E(k)}</code>: <s>{E(short_val(va))}</s> → {E(short_val(vb))}'))
+            sa, sb = change_vals(va, vb)
+            rows.append(('mod', f'<code>{E(k)}</code>: <s>{E(sa)}</s> → {E(sb)}'))
     return rows
 
 
@@ -1301,9 +1427,16 @@ def bp_diff(old, new, reader='blueprint', ev=None):
             ch.append(f'renamed from {E(a.get("VarName", "?"))}')
         if var_type(a) != var_type(b):
             ch.append(f'type <s>{E(var_type(a))}</s> → {E(var_type(b))}')
-        for k in ('DefaultValue', 'Category', 'PropertyFlags', 'RepNotifyFunc', 'ReplicationCondition'):
+        elif a.get('VarType') != b.get('VarType'):  # a type detail the name doesn't show
+            sa, sb = change_vals(a.get('VarType') or '∅', b.get('VarType') or '∅')
+            ch.append(f'VarType <s>{E(sa)}</s> → {E(sb)}')
+        # Every other field, metadata (tooltip, ExposeOnSpawn) included. The common ones first.
+        common = ['DefaultValue', 'Category', 'PropertyFlags', 'RepNotifyFunc', 'ReplicationCondition']
+        rest = sorted((a.keys() | b.keys()) - set(common) - {'VarName', 'VarGuid', 'VarType'})
+        for k in common + rest:
             if a.get(k) != b.get(k):
-                ch.append(f'{k} <s>{E(short_val(a.get(k) or "∅"))}</s> → {E(short_val(b.get(k) or "∅"))}')
+                sa, sb = change_vals(a.get(k) or '∅', b.get(k) or '∅')
+                ch.append(f'{E(k)} <s>{E(sa)}</s> → {E(sb)}')
         if ch:
             rows.append(('mod', f'<b>{E(b.get("VarName", "?"))}</b>: ' + '; '.join(ch)))
     if rows:
@@ -1347,11 +1480,18 @@ def bp_diff(old, new, reader='blueprint', ev=None):
     rows = prop_rows(oa.get('', {}).get('props', {}), ob.get('', {}).get('props', {}),
                      ROOT_SKIP if bp else ASSET_ROOT_SKIP)
     if bp and om.get('parent') != nm.get('parent') and old and new:
+        # The raw ParentClass property says the same thing again, less readably.
+        rows = [r for r in rows if not plain(r[1]).startswith('ParentClass:')]
         rows.insert(0, ('mod', f'Parent class <s>{E(om.get("parent") or "?")}</s> → {E(nm.get("parent") or "?")}'))
     if rows:
         sections.append(('Blueprint settings' if bp else 'Asset properties', None, rows))
     rows = prop_rows(ca.get('', {}).get('props', {}), cb.get('', {}).get('props', {}), CDO_SKIP)
-    if rows and old and new:
+    if bp and old and new and bool(om.get('cdo')) != bool(nm.get('cdo')):
+        # One side has no class-defaults export, so every default would read as added or removed.
+        missing = 'old' if not om.get('cdo') else 'new'
+        sections.append(('Class defaults', None, [('info', f'Not compared: the {missing} revision has no '
+                                                           'class defaults export.')]))
+    elif rows and old and new:
         sections.append(('Class defaults', None, rows))
     if ev is not None:
         section_evidence(sections, graph_ev, ev)
@@ -1581,21 +1721,40 @@ def rows_for(h, lang):
     """Rows: ('ctx', o, n, html) or ('chg', [(left, right)]), each side
     (line no, html) or None."""
     rows, o, n, ls, i = [], h['os'], h['ns'], h['lines'], 0
+    raw, noeol = h.get('raw') or [(t, False) for _, t in ls], h.get('noeol') or set()
     while i < len(ls):
         if ls[i][0] == ' ':
             rows.append(('ctx', o, n, code(ls[i][1], lang))); o += 1; n += 1; i += 1
             continue
-        dels, adds = [], []
-        while i < len(ls) and ls[i][0] == '-': dels.append(ls[i][1]); i += 1
-        while i < len(ls) and ls[i][0] == '+': adds.append(ls[i][1]); i += 1
+        dels, adds, di_at, ai_at = [], [], [], []
+        while i < len(ls) and ls[i][0] == '-': dels.append(ls[i][1]); di_at.append(i); i += 1
+        while i < len(ls) and ls[i][0] == '+': adds.append(ls[i][1]); ai_at.append(i); i += 1
         pairs = []
         for di, ai in align(dels, adds):
             dm, am = intraline(dels[di], adds[ai]) if di is not None and ai is not None else (None, None)
+            why = ''
+            if di is not None and ai is not None and dels[di] == adds[ai]:
+                why = ws_change(raw[di_at[di]], raw[ai_at[ai]], di_at[di] in noeol, ai_at[ai] in noeol)
             pairs.append(((o + di, code(dels[di], lang, dm)) if di is not None else None,
-                          (n + ai, code(adds[ai], lang, am)) if ai is not None else None))
+                          (n + ai, code(adds[ai], lang, am) + why) if ai is not None else None))
         rows.append(('chg', pairs))
         o += len(dels); n += len(adds)
     return rows
+
+
+def ws_change(a, b, a_noeol, b_noeol):
+    """A label for two lines that read the same on the page, naming what
+    changed: the line ending, the final newline, or tabs and spaces."""
+    (ta, cra), (tb, crb) = a, b
+    if cra != crb:
+        what = 'line ending CRLF → LF' if cra else 'line ending LF → CRLF'
+    elif a_noeol != b_noeol:
+        what = 'newline added at end of file' if a_noeol else 'newline removed at end of file'
+    elif ta != tb:
+        what = 'tabs or spaces changed'
+    else:
+        return ''
+    return f'<span class="ws">({what})</span>'
 
 
 def hunk_row(h, span, lang, gap=None, count=0):
@@ -1739,11 +1898,13 @@ def git_context(files, repo):
     git = find_tool('git', repo)
     if not git:
         raise OSError("git isn't on PATH outside the repo. A copy in the repo folder is never used.")
-    top = subprocess.run([git, '-C', repo, 'rev-parse', '--show-toplevel'], capture_output=True, text=True)
+    # git writes paths as UTF-8, which text=True would read in the Windows code page.
+    out = dict(capture_output=True, encoding='utf-8', errors='replace', creationflags=NO_WINDOW)
+    top = subprocess.run([git, '-C', repo, 'rev-parse', '--show-toplevel'], **out)
     if top.returncode:
         raise OSError(f'{repo} is not inside a git work tree')
     root = top.stdout.strip()
-    rev = subprocess.run([git, '-C', root, 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True)
+    rev = subprocess.run([git, '-C', root, 'rev-parse', '--short', 'HEAD'], **out)
     for f in files:
         if f.binary or f.bp or not f.hunks or f.status == 'renamed':
             continue
@@ -1754,7 +1915,8 @@ def git_context(files, repo):
             continue
         before = []
         if f.status != 'added':
-            r = subprocess.run([git, '-C', root, 'show', f'HEAD:{f.old or f.new}'], capture_output=True)
+            r = subprocess.run([git, '-C', root, 'show', f'HEAD:{f.old or f.new}'], capture_output=True,
+                               creationflags=NO_WINDOW)
             if r.returncode:
                 continue
             before = split_lines(r.stdout.decode('utf-8', 'replace'))
@@ -1816,7 +1978,7 @@ def load_review(path):
         for x in items:
             if not isinstance(x, dict) or not x.get('file'):
                 continue
-            text = x.get('text') or x.get('summary') or x.get('message') or ''
+            text = str(x.get('text') or x.get('summary') or x.get('message') or '')
             if x.get('failure_scenario'):
                 text += f' {x["failure_scenario"]}'
             if x.get('fix'):
@@ -1918,7 +2080,7 @@ def split_path(p):
     return (html.escape(d + '/') if d else ''), html.escape(b)
 
 
-def render(files, title, notes, collapse, changelist=None, unmatched=(), warnings=()):
+def render(files, title, notes, collapse, changelist=None, unmatched=(), warnings=(), hidden=()):
     paths = [f.path for f in files]
     prefix = ''
     if len(paths) > 1:
@@ -1927,7 +2089,7 @@ def render(files, title, notes, collapse, changelist=None, unmatched=(), warning
     rel = lambda p: p[len(prefix):] if prefix else p
     biggest = max([f.adds + f.dels + f.mods for f in files] + [1])
     adds, dels = sum(f.adds for f in files), sum(f.dels for f in files)
-    label_ = {'added': 'Added', 'deleted': 'Deleted', 'renamed': 'Renamed'}
+    label_ = {'added': 'Added', 'deleted': 'Deleted', 'renamed': 'Renamed', 'copied': 'Copied'}
 
     nav, body = [], []
     for i, f in enumerate(files):
@@ -1953,8 +2115,11 @@ def render(files, title, notes, collapse, changelist=None, unmatched=(), warning
         rv_nav = f'<span class="nr{worst}">{rv_words}</span>' if n_rv else ''
         nav.append(f'<li><a href="#{f.anchor}"><span class="nb">{b}</span><span class="nc">{counts(f)}</span>'
                    f'<span class="nd">{d}</span>{mass(f, biggest)}{rv_nav}</a></li>')
-        sub = (f'<div class="ren">Renamed from <code>{html.escape(f.old.replace(chr(92), "/"))}</code></div>'
-               if f.status == 'renamed' and f.old else '')
+        sub = (f'<div class="ren">{label_[f.status]} from <code>{html.escape(f.old.replace(chr(92), "/"))}</code></div>'
+               if f.status in ('renamed', 'copied') and f.old else '')
+        if f.mode and f.mode[0] != f.mode[1]:
+            sub += (f'<div class="ren">Mode <code>{html.escape(f.mode[0] or "?")}</code> → '
+                    f'<code>{html.escape(f.mode[1] or "?")}</code></div>')
         note = find_note(notes, f.path)
         note_html = f'<div class="note">{prose(note)}</div>' if note else ''
         if f.bp:
@@ -1963,7 +2128,7 @@ def render(files, title, notes, collapse, changelist=None, unmatched=(), warning
             hint = ' Pass <code>--blueprints</code> for a Blueprint diff.' if f.path.lower().endswith(ASSET_EXT) else ''
             content = f'<p class="empty-msg">Binary file, no text diff.{hint}</p>'
         elif not f.hunks:
-            content = f'<p class="empty-msg">{html.escape(f.empty_msg or "No content changes.")}</p>'
+            content = f'<p class="empty-msg">{html.escape(f.empty_msg or ("Only the file mode changed." if f.mode else "No content changes."))}</p>'
         else:
             content = tables(f, lang)
         loose = [x for x in f.review if id(x) not in f.placed]
@@ -1984,6 +2149,12 @@ def render(files, title, notes, collapse, changelist=None, unmatched=(), warning
         items = ''.join(f'<li>{html.escape(w)}</li>' for w in warnings)
         warn_html = (f'<div class="summary"><div class="warn"><p>Partial export. The record couldn’t prove '
                      f'everything below:</p><ul>{items}</ul></div></div>')
+    if hidden:  # left off the page on purpose, and said so, so nothing seems missing
+        names = ', '.join(f'<code>{html.escape(h)}</code>' for h in hidden[:20])
+        more = f' and {len(hidden) - 20} more' if len(hidden) > 20 else ''
+        warn_html += (f'<div class="summary"><p class="empty-msg">Not shown: {len(hidden)} changed '
+                      f'file{"s" if len(hidden) != 1 else ""} that aren’t source or sit in a build or '
+                      f'generated folder ({names}{more}). <code>--all-files</code> shows them.</p></div>')
     summary = notes.get('_summary')
     where = f' in <code>{html.escape(prefix)}</code>' if prefix else ''
     plural = 's' if len(files) != 1 else ''
@@ -2079,7 +2250,8 @@ nav a:hover{background:var(--surface)}
 .path{font:13px var(--mono);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dir{color:var(--muted)}.base{font-weight:650}
 .st{font-size:11.5px;padding:.05rem .45rem;border-radius:99px;border:1px solid currentColor;flex:none}
-.st-added{color:var(--add-ink)}.st-deleted{color:var(--del-ink)}.st-renamed,.st-bp{color:var(--accent)}
+.st-added{color:var(--add-ink)}.st-deleted{color:var(--del-ink)}.st-renamed,.st-copied,.st-bp{color:var(--accent)}
+.ws{color:var(--muted);font:italic 11.5px var(--sans,inherit);margin-left:.6rem;user-select:none}
 .st-lang{color:var(--muted)}
 .cnt{margin-left:auto;font:12.5px var(--mono);flex:none}
 .ren{padding:.5rem .9rem 0;color:var(--muted);font-size:13px}
@@ -2259,7 +2431,18 @@ TEMPLATE = '''<!doctype html><html lang="en" data-theme="dark"><head><meta chars
 <script>{js}</script><script>{graph_js}</script></body></html>'''
 
 
+def safe_console():
+    """A Windows console in cp1252 can't print every path. Replace what it
+    can't show, so a non-ASCII name never turns a finished run into exit 1."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors='replace')
+        except (AttributeError, ValueError):
+            pass
+
+
 def main(argv=None):
+    safe_console()
     ap = argparse.ArgumentParser(description='Render a unified diff as styled, self-contained HTML.')
     ap.add_argument('diff', nargs='?', help='diff file (reads stdin if omitted)')
     ap.add_argument('-o', '--out', default='diff.html')

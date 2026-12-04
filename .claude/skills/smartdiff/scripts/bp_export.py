@@ -135,7 +135,9 @@ def main():
     if len(sys.argv) < 2:
         unreal.log_error('smartdiff: usage bp_export.py <manifest.json>')
         return
-    with open(sys.argv[1], encoding='utf-8') as fh:
+    # One path, however the editor split or quoted it on the way in.
+    manifest = ' '.join(sys.argv[1:]).strip().strip('"')
+    with open(manifest, encoding='utf-8') as fh:
         man = json.load(fh)
     out = man['out']
     content = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir())

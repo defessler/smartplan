@@ -9,7 +9,9 @@ two agent edits can, and the run names it (see Partial results).
 
 The boundary is the newest human message, usually the export request.
 Messages are counted as human messages only. Tool results, subagent
-prompts and harness reminders don't count.
+prompts, harness reminders, settings commands like `/model` and your own
+`!` shell commands don't count. A command that starts work, like
+`/goal`, does.
 
 | Flag | Covers |
 | --- | --- |
@@ -44,8 +46,11 @@ A mismatch is refused, never guessed at.
   hash-checked. Patches come from the `apply_patch`, `edit` and `create`
   results. Which tool runs depends on the model.
 - **Claude Code**: before-images come from each Edit or Write result's
-  `originalFile`, then the previous edit in the chain, then the
-  `file-history` backups. Patches come from `structuredPatch`.
+  `originalFile`, then the previous edit in the chain, then the newer of
+  the agent's own last edit to that file anywhere in the session and
+  the `file-history` backups. Each Edit is replayed from its recorded
+  old and new strings, which keep tabs that `structuredPatch` writes as
+  spaces. `structuredPatch` is the fallback.
 - **Unreal assets an MCP tool saved** (Claude Code): Aethyr lists every
   package a call saved as `saved_packages` in the tool's result, with the
   SHA-1 and blob path of the file before and after. Both sides are copied
@@ -66,8 +71,12 @@ prompt. A file that ends where it started is dropped.
 The run exits 2 and lists a warning per gap when the record can't prove
 a change:
 
-- a shell command ran, so command-driven edits may be missing
-- a patch didn't match its before-image, or a before-image is missing
+- a shell command ran, even one that failed, so command-driven edits
+  may be missing
+- an MCP tool whose name says it writes, and whose input names a file,
+  left no record of what it changed (Claude Code)
+- a patch didn't match its before-image, a before-image is missing, or
+  an edit record has the wrong shape
 - a tool edited files with no supported evidence
 - the person changed the agent's proposed edit before accepting it
 - the file changed between two agent edits (a hand edit, a formatter).
@@ -106,7 +115,8 @@ Unreal project and the system temp folder elsewhere:
   the export writes into and clears that project's `Content/__SmartDiffOld`.
   Levels are listed but not read
 
-The page lists source files only. `--all-files` adds docs and data.
+The page lists source files only and names what it left out.
+`--all-files` adds docs and data.
 `--notes` takes the same JSON as the main procedure, and `--review`
 the same smartreview report, shown as comments on their lines. `--no-open` skips
 opening the browser and `--no-html` skips the page.
