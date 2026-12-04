@@ -140,6 +140,8 @@ def _range(start, stop):
 EXACT_LINES = 2000  # a changed middle up to this many lines gets the exact matcher
 FEW_EDITS = 5000  # past EXACT_LINES, Myers' search gives up after this many line edits
 TRACE_INTS = 8_000_000  # and once its walk-back record holds this many (about 2,800 edits)
+REPEAT_COST = 20  # Myers goes first once difflib's cost passes this many per line
+DIFFLIB_COST = 16_000_000  # past this cost difflib skips the most repeated lines (about 9 s)
 
 
 def myers(a, b, limit, work=None):
@@ -204,10 +206,11 @@ def grouped(a, b, context):
     """difflib's hunk groups for a against b. The common head and tail match
     first, so only the changed middle reaches SequenceMatcher, which slows
     quadratically on repetitive text (minutes for a large generated file).
-    A middle past EXACT_LINES goes to Myers' search, which is exact and fast
-    while the edit is small, and past FEW_EDITS edits to difflib with its
-    most common lines skipped (autojunk): still correct, not always the
-    shortest."""
+    A middle past EXACT_LINES of repeated lines goes to Myers' search, which
+    is exact and fast while the edit is small. Past that, or for unique
+    lines, difflib runs with its most common lines skipped (autojunk), and
+    more of them when its cost would run long: still correct, not always
+    the shortest."""
     n, lo, hi = min(len(a), len(b)), 0, 0
     while lo < n and a[lo] == b[lo]:
         lo += 1
@@ -215,18 +218,34 @@ def grouped(a, b, context):
         hi += 1
     ma, mb = a[lo:len(a) - hi], b[lo:len(b) - hi]
     big = max(len(ma), len(mb)) > EXACT_LINES
-    sm = difflib.SequenceMatcher(None, ma, mb, autojunk=big)
+    drop = None
     mid = None
     if big:
         # autojunk skips lines that make up over 1% of the new side. When those
         # are most of it, its matches have nothing to anchor on and a small
-        # edit can widen to the whole middle, so Myers' search goes first.
-        # Otherwise autojunk reads the file well and there's no search to pay for.
+        # edit can widen to the whole middle. difflib's time grows with how
+        # often each line it keeps repeats on both sides (cost), so a file of
+        # lines that each repeat just under the cut is slow there. In either
+        # case Myers' search goes first. Unique lines go straight to difflib.
+        ca, cb = collections.Counter(ma), collections.Counter(mb)
         cut = len(mb) // 100 + 1
-        junk = sum(c for c in collections.Counter(mb).values() if c > cut)
-        if junk * 2 > len(mb):
+        junk = sum(c for c in cb.values() if c > cut)
+        kept = [(ca[x] * c, x) for x, c in cb.items() if c <= cut and x in ca]
+        cost = sum(k for k, _ in kept)
+        if junk * 2 > len(mb) or cost > REPEAT_COST * len(mb):
             mid = myers(ma, mb, FEW_EDITS)
-    mid = mid or sm.get_opcodes()
+        if mid is None and cost > DIFFLIB_COST:
+            # Too many edits for the search, and too slow for difflib as it
+            # stands: skip the most repeated lines until it fits. Still correct,
+            # possibly wider.
+            drop = set()
+            for k, x in sorted(kept, reverse=True):
+                if cost <= DIFFLIB_COST:
+                    break
+                cost -= k
+                drop.add(x)
+    if mid is None:
+        mid = difflib.SequenceMatcher(drop.__contains__ if drop else None, ma, mb, autojunk=big).get_opcodes()
     ops = [('equal', 0, lo, 0, lo)] if lo else []
     ops += [(t, i1 + lo, i2 + lo, j1 + lo, j2 + lo) for t, i1, i2, j1, j2 in mid]
     if hi:
@@ -239,6 +258,7 @@ def grouped(a, b, context):
             merged[-1] = ('equal', merged[-1][1], op[2], merged[-1][3], op[4])
         else:
             merged.append(op)
+    sm = difflib.SequenceMatcher(None, (), ())
     sm.get_opcodes = lambda: merged  # get_grouped_opcodes reads the opcodes from here
     return sm.get_grouped_opcodes(context)
 

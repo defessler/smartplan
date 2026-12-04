@@ -838,7 +838,8 @@ def asset_gap(x):
     compared. A move or rename leaves a redirector at the old path, so that
     line says where it points and the review follows the asset."""
     if x.get('redirects_to'):
-        return (f"{x['file']} is a redirector, not a graph to review. {x.get('detail', '')} "
+        detail = f"{x['detail']} " if x.get('detail') else ""
+        return (f"{x['file']} is a redirector, not a graph to review. {detail}"
                 "Review the asset at its new path if this change holds it, and say so under Ambiguous.")
     if x.get('result') != 'compared':
         return f"{x['file']} wasn't compared ({x.get('result')}). List it under Ambiguous as not reviewed."
