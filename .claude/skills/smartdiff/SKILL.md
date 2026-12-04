@@ -52,7 +52,8 @@ network requests.
    - Don't text-diff the T3D exports yourself. They're megabytes of
      path noise. Step 4's `--blueprints` reads them.
    - Levels (`.umap`) are skipped. Materials, Sound Cues and other graph
-     assets get a graph diff. Other types show their class name.
+     assets get a graph diff. A redirector shows where it points. Other
+     types show their class name.
 
 3. **Write `<work>/notes.json`**: a `_summary` of what the change set
    does and why (2 to 3 sentences), then one or two sentences per file on

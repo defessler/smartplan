@@ -1550,6 +1550,8 @@ def attach_blueprints(files, folder, evidence=None):
                 rec.update(result='not compared', problems=f.bp[1])
             else:
                 rec.update(result='no reader', asset_class=f.bp[1])
+                if len(f.bp) > 2:
+                    rec.update(redirects_to=f.bp[2], detail=redirect_text(*f.bp[2:], plain=True))
             evidence.append(rec)
         if f.bp[0] != 'bp':
             continue
@@ -1565,7 +1567,8 @@ def compare_asset(status, old, new, ev=None):
     """One asset's result. ('bp', meta, sections, notes) when every side the
     change has was read, ('failed', problems) when one wasn't, so a failed read
     can't pass for an asset that didn't change, and ('asset', class) when no
-    reader supports it. ev, when a list, gets the change records (bp_diff)."""
+    reader supports it, or ('asset', 'ObjectRedirector', targets, others) when
+    a side is a redirector (redirect_text). ev, when a list, gets the change records (bp_diff)."""
     problems, sides = [], {'old': old, 'new': new}
     for side in ('old', 'new'):
         if (side == 'old' and status == 'added') or (side == 'new' and status == 'deleted'):
@@ -1585,6 +1588,13 @@ def compare_asset(status, old, new, ev=None):
     if problems:
         return ('failed', problems)
     old, new = sides['old'], sides['new']
+    # A redirector on either side: a move or rename leaves one at the old path,
+    # so a Blueprint becoming one isn't every node removed. Where it points is
+    # what changed.
+    redirect = {s: x[0].get('target') for s, x in sides.items() if x and x[0].get('class') == 'ObjectRedirector'}
+    if redirect:
+        others = {s: x[0].get('class') or '?' for s, x in sides.items() if x and s not in redirect}
+        return ('asset', 'ObjectRedirector', redirect, others)
     readers = {s: side_reader(x[0])[0] for s, x in sides.items() if x}
     meta = (new or old)[0]
     used = {r for r in readers.values() if r}
@@ -1606,9 +1616,31 @@ def compare_asset(status, old, new, ev=None):
     return ('bp', meta, bp_diff(old, new, reader, ev), notes)
 
 
+def redirect_text(targets, others, plain=False):
+    """One sentence on a redirector: where it points on each side it's on,
+    and what the other side held. targets maps a side to its target (None
+    when it points nowhere), others a side to the class it held instead."""
+    code = (lambda t: t) if plain else (lambda t: f'<code>{html.escape(t)}</code>')
+    where = lambda t: code(t) if t else 'nothing'
+    cls = lambda s: html.escape(others[s]) if not plain else others[s]
+    old, new = ('old' in targets), ('new' in targets)
+    if old and new:
+        if targets['old'] == targets['new']:
+            return f'A redirector to {where(targets["new"])}, on both sides.'
+        return f'A redirector that now points to {where(targets["new"])}, and pointed to {where(targets["old"])}.'
+    if new:
+        before = f'This path held the {cls("old")} asset. ' if 'old' in others else ''
+        return (f'{before}It is now a redirector to {where(targets["new"])}, '
+                'which is what a move or rename leaves at the old path.')
+    after = f' It now holds the {cls("new")} asset.' if 'new' in others else ''
+    return f'This path was a redirector to {where(targets["old"])}.{after}'
+
+
 def render_bp(f):
     kind = f.bp[0]
     if kind == 'asset':
+        if len(f.bp) > 2:
+            return f'<p class="bp-head"><span class="bp-tag">Redirector</span></p><p class="empty-msg">{redirect_text(*f.bp[2:])}</p>'
         return (f'<p class="empty-msg">{html.escape(f.bp[1])} asset. No graph reader supports this type, '
                 'so only its name is shown.</p>')
     if kind == 'failed':

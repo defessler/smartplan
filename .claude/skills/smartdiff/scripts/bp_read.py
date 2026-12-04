@@ -603,13 +603,16 @@ class Package:
         if decode is None:
             # Some structs carry the binary flag yet hold tagged properties
             # (InputAlphaBoolBlend in a UE 5.8 Anim Blueprint). Read them as
-            # tags when that reads to the value's exact end.
+            # tags up to their None. Whoever holds the value checks it ended
+            # exactly where its size says (props_nested, props), so a binary
+            # form that happens to start like a tag still fails there, and an
+            # array of these reads one element after another.
             sub = R(self.data, r.p, r.end)
             try:
                 props = self.props_nested(sub)
             except BAD_DATA:
                 props = None
-            if props is None or sub.p != r.end:
+            if props is None:
                 raise ReadError(f'struct {name} has a binary form this reader doesn\'t know')
             r.p = sub.p
             return '(' + ','.join(f'{k}={v}' for k, v in props) + ')'
@@ -939,6 +942,24 @@ class Asset:
             todo.extend(self.tree(i))
         return seen
 
+    def redirect_target(self):
+        """The package a redirector points to, or None when it points nowhere.
+        UObjectRedirector saves its DestinationObject after its tags, as the
+        export's last four bytes (UE 5.8, checked 2026-12-04). That's the next
+        hop: a redirector to a redirector names the second one."""
+        e = self.pkg.exports[self.root]
+        raw = self.pkg.data[e['off']:e['off'] + e['size']]
+        if len(raw) < 4:
+            return None
+        idx = struct.unpack('<i', raw[-4:])[0]
+        if not idx or not -len(self.pkg.imports) <= idx <= len(self.pkg.exports):
+            return None
+        try:
+            path = self.pkg.path(idx)
+        except BAD_DATA:
+            return None
+        return path.rsplit('.', 1)[0] if '.' in path.rsplit('/', 1)[-1] else path
+
     def reader(self):
         names = lambda i: {k for k, _ in self.read(i)[0]}
         root = names(self.root)
@@ -973,6 +994,8 @@ def dump(data, package, out_dir, flat):
         pkg = a.pkg
         meta['class'] = pkg.class_name(pkg.exports[a.root])
         meta['engine'] = {'ue4': pkg.ue4, 'ue5': pkg.ue5}
+        if meta['class'] == 'ObjectRedirector':
+            meta['target'] = a.redirect_target()
         reader = a.reader()
         meta['reader'] = reader
         if reader:

@@ -138,23 +138,75 @@ def _range(start, stop):
 
 
 EXACT_LINES = 2000  # a changed middle up to this many lines gets the exact matcher
+FEW_EDITS = 1000  # past EXACT_LINES, Myers' search gives up after this many line edits
+
+
+def myers(a, b, limit):
+    """Opcodes for a shortest edit from a to b by Myers' O(ND) search, or None
+    past limit edits. Its cost grows with the edits, not the lines, so a small
+    change in a big file of repeated lines stays small and fast."""
+    n, m, off = len(a), len(b), limit + 1
+    v, trace = [0] * (2 * limit + 3), []
+    for d in range(limit + 1):
+        trace.append(v[:])
+        for k in range(-d, d + 1, 2):
+            x = v[off + k + 1] if k == -d or (k != d and v[off + k - 1] < v[off + k + 1]) else v[off + k - 1] + 1
+            y = x - k
+            while x < n and y < m and a[x] == b[y]:
+                x, y = x + 1, y + 1
+            v[off + k] = x
+            if x >= n and y >= m:
+                return _ops_from_trace(trace, n, m, off)
+    return None
+
+
+def _ops_from_trace(trace, n, m, off):
+    steps, x, y = [], n, m  # backwards: ('=', 1, 1), ('-', 1, 0), ('+', 0, 1)
+    for d in range(len(trace) - 1, -1, -1):
+        v, k = trace[d], x - y
+        pk = k + 1 if k == -d or (k != d and v[off + k - 1] < v[off + k + 1]) else k - 1
+        px = v[off + pk]
+        py = px - pk
+        while x > px and y > py:
+            steps.append('=')
+            x, y = x - 1, y - 1
+        if d:
+            steps.append('+' if x == px else '-')
+        x, y = px, py
+    ops, i, j = [], 0, 0
+    for s in reversed(steps):
+        di, dj = (1, 1) if s == '=' else (1, 0) if s == '-' else (0, 1)
+        tag = 'equal' if s == '=' else 'change'
+        if ops and ops[-1][0] == tag:
+            t, i1, i2, j1, j2 = ops[-1]
+            ops[-1] = (t, i1, i2 + di, j1, j2 + dj)
+        else:
+            ops.append((tag, i, i + di, j, j + dj))
+        i, j = i + di, j + dj
+    name = lambda o: o[0] if o[0] == 'equal' else 'replace' if o[1] < o[2] and o[3] < o[4] \
+        else 'delete' if o[1] < o[2] else 'insert'
+    return [(name(o),) + o[1:] for o in ops]
 
 
 def grouped(a, b, context):
     """difflib's hunk groups for a against b. The common head and tail match
     first, so only the changed middle reaches SequenceMatcher, which slows
     quadratically on repetitive text (minutes for a large generated file).
-    A middle past EXACT_LINES lets difflib skip its most common lines
-    (autojunk): the diff stays correct, just not always the shortest."""
+    A middle past EXACT_LINES goes to Myers' search, which is exact and fast
+    while the edit is small, and past FEW_EDITS edits to difflib with its
+    most common lines skipped (autojunk): still correct, not always the
+    shortest."""
     n, lo, hi = min(len(a), len(b)), 0, 0
     while lo < n and a[lo] == b[lo]:
         lo += 1
     while hi < n - lo and a[-1 - hi] == b[-1 - hi]:
         hi += 1
     ma, mb = a[lo:len(a) - hi], b[lo:len(b) - hi]
-    sm = difflib.SequenceMatcher(None, ma, mb, autojunk=max(len(ma), len(mb)) > EXACT_LINES)
+    big = max(len(ma), len(mb)) > EXACT_LINES
+    sm = difflib.SequenceMatcher(None, ma, mb, autojunk=big)
+    mid = (myers(ma, mb, FEW_EDITS) if big else None) or sm.get_opcodes()
     ops = [('equal', 0, lo, 0, lo)] if lo else []
-    ops += [(t, i1 + lo, i2 + lo, j1 + lo, j2 + lo) for t, i1, i2, j1, j2 in sm.get_opcodes()]
+    ops += [(t, i1 + lo, i2 + lo, j1 + lo, j2 + lo) for t, i1, i2, j1, j2 in mid]
     if hi:
         ops.append(('equal', len(a) - hi, len(a), len(b) - hi, len(b)))
     merged = []
