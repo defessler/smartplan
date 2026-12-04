@@ -3,7 +3,7 @@
   "owner": { "name": "defessler" },
   "metadata": {
     "description": "Model-tiering skills for AI coding agents that route by regime first: one-context work runs inline, and fan-out (strong models plan, cheap models execute behind a verifier gate) is for beyond-context scale, rework-prone execution, verify-gated work, and wall-clock batches. Independent verify still gates risky merges at any size. C++ game development (Unreal, custom engines, or vanilla C++) is a primary use case, plus companion seats for code review that ranks game-breaking bugs above best practices above conventions, stakeholder change writeups, house-voice technical writing, curated interactive architecture diagrams, and HTML diff reviews that read Unreal Blueprints.",
-    "version": "4.181.11"
+    "version": "4.181.12"
   },
   "plugins": [
     {
@@ -18,7 +18,7 @@
         "./.claude/agents/smartplan-verifier.md"
       ],
       "description": "The smartplan family, a regime router for coding work: one-context tasks run inline, and the plan → fan-out → verify loop (with its human plan-review gate) is for beyond-context scale, rework-prone execution, verify-gated work, and wall-clock batches. Ships smartplan (the router) and its part skills, one per feature so any one can be switched off: smartflow (fan-out flow), smartroute (tiers and model registry), smartcost (cost dial), smartbrief (leaf briefs), smartexec (executor payload), smartcheck (verification), smartcheck-cpp (its C++ layer) and smartcache (Claude Code cache ordering), plus five companion seats: smartreview (code review in three ranked categories, game-breaking bugs first, then best practices, then conventions, a language-agnostic driver + swappable per-project standards doc, shipped default C++ gamedev engine-profiled), smartwiki (VCS-neutral stakeholder change writeups), smartvoice (optional house voice via per-user auto-resolved profiles), smartdiagram (curated interactive architecture diagrams), and smartdiff (HTML session diff reviews, or the agent's own edits only, with a semantic diff for Unreal Blueprints). C++ game development (Unreal, custom engine, or vanilla) is a primary use case of the family.",
-      "version": "4.181.11",
+      "version": "4.181.12",
       "author": { "name": "Doug Fessler" },
       "homepage": "https://github.com/defessler/smartplan",
       "repository": "https://github.com/defessler/smartplan",

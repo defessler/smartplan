@@ -15,7 +15,7 @@ reads its shelf, as bp_prepare.py does. Paths are relative to the workspace
 root, or the depot path when the client view doesn't map a file.
 Read-only: it runs p4 opened, describe, where and print.
 """
-import argparse, array, bisect, collections, difflib, os, re, sys
+import argparse, array, bisect, collections, difflib, math, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bp_prepare  # noqa: E402  (run, the PATH-only p4 lookup)
@@ -143,6 +143,8 @@ TRACE_INTS = 8_000_000  # and once its walk-back record holds this many (about 2
 REPEAT_COST = 20  # Myers goes first once difflib's cost passes this many per line
 GIVE_UPS = 3  # windowed() skips the search for a while after this many dense windows in a row
 RUN = 16  # run_anchors() splits at runs of this many lines found once on each side
+RUN_EXTRA = 4  # and, when its blocks cover little, keeps one only if it matches this many lines past one run
+RUN_COVER = 0.01  # "little": under this share of the shorter side (a rewrite's chance runs cover ~0.02%)
 SMALL_SIDE = 64  # a big stretch with one side this small goes to lopsided()
 
 
@@ -324,11 +326,20 @@ def stitched(ma, mb, blocks):
     return ops
 
 
-def run_anchors(a, b, k=None):
-    """Blocks (i, j, k) where a run of k lines is found once in a and once in
-    b, the longest chain of them in order on both sides with no overlap. In
-    repeated lines no one line is unique, but a run of RUN almost always is."""
-    k = k or RUN
+def run_anchors(a, b, k=None, extra=None):
+    """Equal blocks (i, j, n) built from runs of k lines found once in a and
+    once in b, the longest chain of them in order on both sides. In repeated
+    lines no one line is unique, but a run of RUN almost always is, and with
+    few distinct lines the run grows until chance matches are about one.
+    Consecutive runs on one diagonal merge into a block. When the blocks
+    cover under RUN_COVER of the shorter side, which a rewrite's chance
+    matches do, each must also reach `extra` (RUN_EXTRA) lines past a single
+    run: a real unchanged stretch does that, a chance match almost never. A
+    chance match would split a rewrite and cost every piece a failed search."""
+    extra = RUN_EXTRA if extra is None else extra
+    if not k:
+        kinds = max(len(set(a).union(b)), 2)
+        k = max(RUN, min(64, math.ceil(math.log(max(len(a), 1) * max(len(b), 1)) / math.log(kinds))))
     if len(a) < k or len(b) < k:
         return []
     ha = [hash(tuple(a[i:i + k])) for i in range(len(a) - k + 1)]
@@ -337,11 +348,21 @@ def run_anchors(a, b, k=None):
     at_b = {h: j for j, h in enumerate(hb) if cb[h] == 1 and ca[h] == 1}
     pairs = [(i, at_b[h]) for i, h in enumerate(ha) if h in at_b and a[i:i + k] == b[at_b[h]:at_b[h] + k]]
     chain = longest_chain(pairs)
+    merged, t = [], 0
+    while t < len(chain):
+        u = t
+        while u + 1 < len(chain) and chain[u + 1] == (chain[u][0] + 1, chain[u][1] + 1):
+            u += 1
+        merged.append((chain[t][0], chain[t][1], u - t + k))  # the merged runs match this many lines
+        t = u + 1
+    if sum(n for _, _, n in merged) < RUN_COVER * min(len(a), len(b)):
+        merged = [m for m in merged if m[2] >= k + extra]
     out, ei, ej = [], 0, 0
-    for i, j in chain:  # in order on both sides, so drop any that overlap the last kept
-        if i >= ei and j >= ej:
-            out.append((i, j, k))
-            ei, ej = i + k, j + k
+    for i, j, n in merged:
+        d = max(ei - i, ej - j, 0)  # in order on both sides, so trim any overlap with the last block
+        if n - d > 0:
+            out.append((i + d, j + d, n - d))
+            ei, ej = i + n, j + n
     return out
 
 
