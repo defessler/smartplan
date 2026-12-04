@@ -864,6 +864,9 @@ def stage_assets(assets, folder, uproject):
                 if not path.is_relative_to(store):
                     raise EvidenceError(f"The {side} blob isn't in Aethyr's blob store "
                                         "(Saved/Aethyr/Changes/blobs), so it wasn't read.")
+                if not path.is_file():
+                    raise EvidenceError(f"The {side} blob, {path.name}, is missing from Aethyr's blob store "
+                                        "(Saved/Aethyr/Changes/blobs), so it wasn't read.")
                 data = path.read_bytes()
                 if hashlib.sha1(data).hexdigest() != str(a[side]).lower():
                     raise EvidenceError(f"The {side} blob doesn't match its recorded hash.")
@@ -944,7 +947,11 @@ def stop_tree(proc):
     proc.wait()
 
 
-def select_messages(events, request_id=None, count=1, whole=False):
+def select_messages(events, request_id=None, count=1, whole=False, finished=False):
+    """The messages to cover and the request the range ends before. Inside a
+    running session the latest message is the one asking for this export, so
+    the range ends before it. A finished session (another session's record)
+    has no such message: its range runs to the end, and the request is None."""
     humans = [i for i, e in enumerate(events) if e["kind"] == "human"]
     if not humans:
         raise EvidenceError("No human messages found.")
@@ -953,13 +960,22 @@ def select_messages(events, request_id=None, count=1, whole=False):
         if boundary is None:
             raise EvidenceError("The requested boundary is not a recorded human message.")
     else:
-        boundary = humans[-1]
+        boundary = len(events) if finished else humans[-1]
     previous = [i for i in humans if i < boundary]
     if not whole and count > len(previous):
         raise EvidenceError(f"Requested {count} earlier messages, but only {len(previous)} are recorded.")
     chosen = previous if whole else previous[-count:]
     ends = chosen[1:] + [boundary]
-    return [(events[i], events[i:end]) for i, end in zip(chosen, ends)], events[boundary]
+    request = events[boundary] if boundary < len(events) else None
+    return [(events[i], events[i:end]) for i, end in zip(chosen, ends)], request
+
+
+def running_here(arg):
+    """Whether the session --session names is the one running this command,
+    by the session id each harness puts in the environment."""
+    p = Path(arg).expanduser().resolve()
+    own = p.stem if p.is_file() else p.name
+    return own in {os.environ.get("CLAUDE_CODE_SESSION_ID"), os.environ.get("COPILOT_AGENT_SESSION_ID")} - {None, ""}
 
 
 def open_session(arg):
@@ -1003,7 +1019,8 @@ def block(value):
 def export_history(selected, output, boundary):
     internal = {"session_history", "session_artifacts"}
     prompts = ["# User Prompts\n\n"]
-    transcript = ["# Transcript\n\n", f"Range ends before request `{boundary['id']}`.\n\n",
+    transcript = ["# Transcript\n\n", f"Range ends before request `{boundary['id']}`.\n\n" if boundary
+                  else "Range runs to the end of the session.\n\n",
                   "Recorded conversation and tool activity, in event order. Private reasoning and "
                   "context-management records are omitted. Tool outputs may already be truncated in the recording.\n\n"]
     events = [e for _, interval in selected for e in interval]
@@ -1178,7 +1195,7 @@ def export(comparisons, output, boundary, warnings, selected=(), html_page=False
                     warnings.append(failed)
                 exported = any_read = not failed
             staged = {"folder": folder, "entries": entries, "exported": exported, "read": any_read}
-    manifest = {"boundary": boundary["id"], "partial": bool(warnings), "warnings": warnings, "comparisons": [],
+    manifest = {"boundary": boundary["id"] if boundary else None, "partial": bool(warnings), "warnings": warnings, "comparisons": [],
                 "assets": [{"package": a["package"], "file": a.get("file"), "before": a["before"], "after": a["after"],
                             "deleted": bool(a.get("deleted")), "messages": a["messages"]} for a in assets],
                 "assets_exported": bool(staged and staged["read"])}
@@ -1263,7 +1280,8 @@ def main(argv=None):
             msgs = [{"id": e["id"], "text": e["text"][:180]} for e in session.events if e["kind"] == "human"]
             print(json.dumps(msgs[-30:], indent=2, ensure_ascii=False))
             return 0
-        selected, boundary = select_messages(session.events, a.request_id, a.messages or 1, a.whole_session)
+        finished = bool(a.session) and not running_here(a.session)
+        selected, boundary = select_messages(session.events, a.request_id, a.messages or 1, a.whole_session, finished)
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         output = Path(a.out).resolve() / stamp if a.out else default_out(session.cwd) / stamp
         out_root = key(str(output.parent))

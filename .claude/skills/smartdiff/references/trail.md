@@ -8,7 +8,9 @@ two agent edits can, and the run names it (see Partial results).
 ## Scope
 
 The boundary is the newest human message, usually the export request.
-Messages are counted as human messages only. Tool results, subagent
+In another session's record, read with `--session`, there's no export
+request, so the boundary is the end of the record and the newest message
+counts too. Messages are counted as human messages only. Tool results, subagent
 prompts, harness reminders, settings commands like `/model` and your own
 `!` shell commands don't count. A command that starts work, like
 `/goal`, does.
@@ -34,7 +36,8 @@ With no `--session`, it reads the session running it.
 - A harness started inside the other inherits both ids. The most
   recently written transcript wins (the parent waits on a tool call).
 
-Pass `--session <folder or .jsonl>` to read any other session.
+Pass `--session <folder or .jsonl>` to read any other session. It counts
+as another session unless its id is the one in the environment.
 
 ## Evidence
 

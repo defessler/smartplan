@@ -141,7 +141,7 @@ EXACT_LINES = 2000  # a changed middle up to this many lines gets the exact matc
 FEW_EDITS = 5000  # past EXACT_LINES, Myers' search gives up after this many line edits
 TRACE_INTS = 8_000_000  # and once its walk-back record holds this many (about 2,800 edits)
 REPEAT_COST = 20  # Myers goes first once difflib's cost passes this many per line
-DIFFLIB_COST = 16_000_000  # past this cost difflib skips the most repeated lines (about 9 s)
+GIVE_UPS = 3  # windowed() skips the search for a while after this many dense windows in a row
 
 
 def myers(a, b, limit, work=None):
@@ -271,10 +271,9 @@ def middle(ma, mb):
     """Opcodes for one changed stretch, its common head and tail matched
     first. Up to EXACT_LINES, Myers' search, or difflib's exact matcher if
     that gives up. Past that, a stretch of repeated lines goes to Myers,
-    which is exact and fast while the edit is small. Past that, or for unique
-    lines, difflib runs with its most common lines skipped (autojunk), and
-    more of them when its cost would run long: still correct, not always
-    the shortest."""
+    which is exact and fast while the edit is small, and past its limits to
+    windowed(). Unique lines go to difflib with its most common lines
+    skipped (autojunk). Always correct, not always the shortest."""
     n, lo, hi = min(len(ma), len(mb)), 0, 0
     while lo < n and ma[lo] == mb[lo]:
         lo += 1
@@ -287,37 +286,75 @@ def middle(ma, mb):
     if not ma or not mb:
         return [('insert' if mb else 'delete', 0, len(ma), 0, len(mb))] if ma or mb else []
     big = max(len(ma), len(mb)) > EXACT_LINES
-    drop = None
-    # Up to EXACT_LINES, Myers' shortest edit goes first, as in git. difflib's
-    # longest match can slip a period on repeated lines and widen the edit.
-    mid = None if big else myers(ma, mb, FEW_EDITS)
-    if big:
-        # autojunk skips lines that make up over 1% of the new side. When those
-        # are most of it, its matches have nothing to anchor on and a small
-        # edit can widen to the whole middle. difflib's time grows with how
-        # often each line it keeps repeats on both sides (cost), so a file of
-        # lines that each repeat just under the cut is slow there. In either
-        # case Myers' search goes first. Unique lines go straight to difflib.
-        ca, cb = collections.Counter(ma), collections.Counter(mb)
-        cut = len(mb) // 100 + 1
-        junk = sum(c for c in cb.values() if c > cut)
-        kept = [(ca[x] * c, x) for x, c in cb.items() if c <= cut and x in ca]
-        cost = sum(k for k, _ in kept)
-        if junk * 2 > len(mb) or cost > REPEAT_COST * len(mb):
-            mid = myers(ma, mb, FEW_EDITS)
-        if mid is None and cost > DIFFLIB_COST:
-            # Too many edits for the search, and too slow for difflib as it
-            # stands: skip the most repeated lines until it fits. Still correct,
-            # possibly wider.
-            drop = set()
-            for k, x in sorted(kept, reverse=True):
-                if cost <= DIFFLIB_COST:
+    if not big:
+        # Myers' shortest edit goes first, as in git. difflib's longest match
+        # can slip a period on repeated lines and widen the edit.
+        return myers(ma, mb, FEW_EDITS) or difflib.SequenceMatcher(None, ma, mb, autojunk=False).get_opcodes()
+    # autojunk skips lines that make up over 1% of the new side. When those
+    # are most of it, its matches have nothing to anchor on and a small edit
+    # can widen to the whole stretch. difflib's time grows with how often each
+    # line it keeps repeats on both sides (cost), so lines that each repeat
+    # just under the cut make it slow. Either way it's the wrong tool.
+    ca, cb = collections.Counter(ma), collections.Counter(mb)
+    cut = len(mb) // 100 + 1
+    junk = sum(c for c in cb.values() if c > cut)
+    cost = sum(ca[x] * c for x, c in cb.items() if c <= cut)
+    if junk * 2 > len(mb) or cost > REPEAT_COST * len(mb):
+        return myers(ma, mb, FEW_EDITS) or windowed(ma, mb)
+    return difflib.SequenceMatcher(None, ma, mb, autojunk=True).get_opcodes()
+
+
+def windowed(a, b):
+    """Opcodes for a against b, EXACT_LINES of each at a time, for repeated
+    lines with more edits than Myers' search takes whole. Each window's
+    shortest edit is kept up to its halfway mark on both sides, since its far
+    end is forced to meet the window's edge, and the next window starts
+    there. Time grows with the lines, and the edit stays near the shortest
+    unless a single block insert or delete is longer than half a window.
+    A window too dense for the search goes to difflib alone. After GIVE_UPS
+    of those in a row, the search is skipped for a while, twice as long
+    after each retry that fails too, so a rewrite doesn't pay for it on
+    every window. A retry that works starts the count over."""
+    ops, i, j, size, misses, skip, wait = [], 0, 0, max(EXACT_LINES, 2), 0, 0, GIVE_UPS
+    half = size // 2
+    while i < len(a) or j < len(b):
+        wa, wb = a[i:i + size], b[j:j + size]
+        last = i + size >= len(a) and j + size >= len(b)
+        if not wa or not wb:
+            part = [('insert' if wb else 'delete', 0, len(wa), 0, len(wb))]
+        elif skip:
+            skip -= 1
+            part = difflib.SequenceMatcher(None, wa, wb, autojunk=True).get_opcodes()
+        else:
+            part = myers(wa, wb, FEW_EDITS)
+            if part:
+                misses, wait = 0, GIVE_UPS
+            else:
+                misses += 1
+                if misses >= GIVE_UPS:
+                    skip, wait = wait, min(wait * 2, 64)
+                part = difflib.SequenceMatcher(None, wa, wb, autojunk=True).get_opcodes()
+        ni, nj = i + len(wa), j + len(wb)  # the whole window, if nothing stops it short
+        if not last:
+            for t, i1, i2, j1, j2 in part:
+                if t == 'equal':
+                    keep = min(min(i2, half) - i1, min(j2, half) - j1)
+                    if keep < i2 - i1:  # crosses the halfway mark on either side
+                        keep = max(keep, 0)
+                        if keep:
+                            ops.append(('equal', i + i1, i + i1 + keep, j + j1, j + j1 + keep))
+                        ni, nj = i + i1 + keep, j + j1 + keep
+                        break
+                elif (i2 > half or j2 > half) and (i1 or j1):
+                    ni, nj = i + i1, j + j1  # this edit goes whole to the next window
                     break
-                cost -= k
-                drop.add(x)
-    if mid is None:
-        mid = difflib.SequenceMatcher(drop.__contains__ if drop else None, ma, mb, autojunk=big).get_opcodes()
-    return mid
+                ops.append((t, i + i1, i + i2, j + j1, j + j2))
+            else:
+                ni, nj = i + len(wa), j + len(wb)
+        else:
+            ops += [(t, i + i1, i + i2, j + j1, j + j2) for t, i1, i2, j1, j2 in part]
+        i, j = ni, nj
+    return ops
 
 
 def file_diff(rel, status, old, new, context=5, binary=False):
