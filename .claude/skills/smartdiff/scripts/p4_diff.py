@@ -1,0 +1,261 @@
+#!/usr/bin/env python3
+"""p4_diff: write a Perforce change as one git-style diff that diffview.py
+reads, with every file opened for add, edit or delete. Python stdlib only.
+
+  python p4_diff.py -o work/session.diff               # every opened file
+  python p4_diff.py -o work/session.diff -c CL         # one changelist
+  python p4_diff.py -o work/session.diff -c CL --shelved
+
+`p4 diff -du` covers files opened for edit and nothing else, and `p4
+describe -S -du` prints no lines for a shelved add or delete, so either one
+alone leaves part of a change off the page. This reads both sides of each
+file instead, the old one with `p4 print` and the new one from the workspace
+or the shelf, and diffs them here. -c on a changelist with nothing opened
+reads its shelf, as bp_prepare.py does. Paths are relative to the workspace
+root, or the depot path when the client view doesn't map a file.
+Read-only: it runs p4 opened, describe, where and print.
+"""
+import argparse, difflib, os, re, sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bp_prepare  # noqa: E402  (run, the PATH-only p4 lookup)
+
+ASSET_EXT = bp_prepare.ASSET_EXT
+BINARY_TYPES = ('binary', 'apple', 'resource', 'utf16')
+
+
+def ztag(text):
+    """Records from `p4 -ztag` output, one dict per blank-line-separated block."""
+    recs, cur = [], {}
+    for line in text.split('\n'):
+        line = line.rstrip('\r')
+        if not line.strip():
+            if cur:
+                recs.append(cur)
+                cur = {}
+            continue
+        m = re.match(r'^\.\.\. (\S+) ?(.*)$', line)
+        if m:
+            cur[m.group(1)] = m.group(2)
+    if cur:
+        recs.append(cur)
+    return recs
+
+
+def status_of(action):
+    return 'added' if 'add' in action or 'branch' in action else \
+           'deleted' if 'delete' in action else 'modified'
+
+
+def where(run, root, depots):
+    """{depotFile: (client-relative path, local path)} for the mapped ones."""
+    if not depots:
+        return {}
+    out = {}
+    text = run(['p4', '-ztag', '-x', '-', 'where'], root, stdin=('\n'.join(depots) + '\n').encode('utf-8'))
+    for r in ztag(text):
+        if 'depotFile' in r and 'unmap' not in r and r.get('clientFile', '').startswith('//'):
+            out[r['depotFile']] = (unescape(r['clientFile'][2:].split('/', 1)[-1]), r.get('path'))
+    return out
+
+
+def unescape(spec):
+    """A file name as written, from a depot or client path that keeps p4's
+    escapes for @, #, % and * (src/a%40b.txt is src/a@b.txt). One pass, so
+    %2540 stays %40."""
+    return re.sub(r'%(40|23|25|2[Aa])', lambda m: chr(int(m.group(1), 16)), spec)
+
+
+def changes(run, root, cl=None, shelved=False):
+    """[{rel, status, depot, base, current, local, type}] and whether the shelf
+    was read. base and current are what `p4 print` takes. A None current with
+    a local path means the workspace file."""
+    opened, failed = [], None
+    if not shelved:
+        # `opened -c` lists a changelist's files whichever workspace has them
+        # open, so a shelf read from a second workspace would look opened here.
+        # Plain `opened` lists this workspace's, and change picks the changelist.
+        try:
+            opened = [r for r in ztag(run(['p4', '-ztag', 'opened'], root))
+                      if 'depotFile' in r and (not cl or r.get('change') == cl)]
+        except Exception as e:  # noqa: BLE001 - a shelf can still be read with no workspace
+            if not cl:
+                raise
+            failed = e
+    shelf = []
+    if cl and not opened:
+        fields = {}
+        for line in run(['p4', '-ztag', 'describe', '-S', '-s', cl], root).split('\n'):
+            m = re.match(r'^\.\.\. (depotFile|action|rev|type)(\d+) (.*)$', line.rstrip('\r'))
+            if m:
+                fields.setdefault(int(m.group(2)), {})[m.group(1)] = m.group(3)
+        shelf = [f for _, f in sorted(fields.items()) if 'depotFile' in f]
+        if failed and not shelf:
+            raise failed
+        shelved = shelved or bool(shelf)
+    rows = shelf if shelved else opened
+    mapped = where(run, root, [r['depotFile'] for r in rows])
+    out = []
+    for r in rows:
+        depot, st = r['depotFile'], status_of(r.get('action', 'edit'))
+        rel, local = mapped.get(depot, (unescape(depot.lstrip('/')), None))
+        if shelved:
+            rev = r.get('rev', '')
+            base = f'{depot}#{rev}' if st != 'added' and rev.isdigit() else None
+            cur = None if st == 'deleted' else f'{depot}@={cl}'
+            if base is None and st == 'modified':
+                st = 'added'
+        else:
+            base = None if st == 'added' else f'{depot}#have'
+            cur = None
+        out.append({'rel': rel, 'status': st, 'depot': depot, 'base': base, 'current': cur,
+                    'local': local, 'type': r.get('type', '')})
+    return out, shelved
+
+
+def quote(rel):
+    """A path as git writes it: C-quoted when it holds a quote, a backslash or
+    a control character, as it is otherwise."""
+    if not any(c in '"\\' or ord(c) < 32 or ord(c) == 127 for c in rel):
+        return rel
+    esc = {'"': '\\"', '\\': '\\\\', '\t': '\\t', '\n': '\\n', '\r': '\\r'}
+    return '"' + ''.join(esc.get(c) or (f'\\{ord(c):03o}' if ord(c) < 32 or ord(c) == 127 else c)
+                         for c in rel) + '"'
+
+
+def split_lines(text):
+    """Lines with their ends, split on LF only, as git does. str.splitlines()
+    also breaks at a form feed, U+2028 or NEL, which would cut a line in two."""
+    parts = text.split('\n')
+    return [p + '\n' for p in parts[:-1]] + ([parts[-1]] if parts[-1] else [])
+
+
+def _range(start, stop):
+    first, length = start + 1, stop - start
+    if length == 1:
+        return f'{first}'
+    return f'{first - 1 if not length else first},{length}'
+
+
+EXACT_LINES = 2000  # a changed middle up to this many lines gets the exact matcher
+
+
+def grouped(a, b, context):
+    """difflib's hunk groups for a against b. The common head and tail match
+    first, so only the changed middle reaches SequenceMatcher, which slows
+    quadratically on repetitive text (minutes for a large generated file).
+    A middle past EXACT_LINES lets difflib skip its most common lines
+    (autojunk): the diff stays correct, just not always the shortest."""
+    n, lo, hi = min(len(a), len(b)), 0, 0
+    while lo < n and a[lo] == b[lo]:
+        lo += 1
+    while hi < n - lo and a[-1 - hi] == b[-1 - hi]:
+        hi += 1
+    ma, mb = a[lo:len(a) - hi], b[lo:len(b) - hi]
+    sm = difflib.SequenceMatcher(None, ma, mb, autojunk=max(len(ma), len(mb)) > EXACT_LINES)
+    ops = [('equal', 0, lo, 0, lo)] if lo else []
+    ops += [(t, i1 + lo, i2 + lo, j1 + lo, j2 + lo) for t, i1, i2, j1, j2 in sm.get_opcodes()]
+    if hi:
+        ops.append(('equal', len(a) - hi, len(a), len(b) - hi, len(b)))
+    merged = []
+    for op in ops:
+        if op[1] == op[2] and op[3] == op[4]:
+            continue
+        if merged and op[0] == 'equal' == merged[-1][0]:
+            merged[-1] = ('equal', merged[-1][1], op[2], merged[-1][3], op[4])
+        else:
+            merged.append(op)
+    sm.get_opcodes = lambda: merged  # get_grouped_opcodes reads the opcodes from here
+    return sm.get_grouped_opcodes(context)
+
+
+def file_diff(rel, status, old, new, context=5, binary=False):
+    """One file's git-style diff. old and new are bytes, None for a side that
+    doesn't exist. Text is compared line by line, bytes kept as they are."""
+    a_name, b_name = quote('a/' + rel), quote('b/' + rel)
+    head = f'diff --git {a_name} {b_name}\n'
+    if status == 'added':
+        head += 'new file mode 100644\n'
+    elif status == 'deleted':
+        head += 'deleted file mode 100644\n'
+    old_n = '/dev/null' if status == 'added' else a_name
+    new_n = '/dev/null' if status == 'deleted' else b_name
+    sides = [x for x in (old, new) if x]
+    if binary or any(b'\0' in x[:8000] for x in sides):
+        return head + (f'Binary files {old_n} and {new_n} differ\n' if old != new else '')
+    old, new = old or b'', new or b''
+    # A workspace on CRLF line ends holds what the depot stores with LF, and
+    # `p4 diff` doesn't call that a change either.
+    if (b'\r\n' in old) != (b'\r\n' in new) and (old and new):
+        old, new = old.replace(b'\r\n', b'\n'), new.replace(b'\r\n', b'\n')
+    a = split_lines(old.decode('utf-8', 'surrogateescape'))
+    b = split_lines(new.decode('utf-8', 'surrogateescape'))
+    body = []
+    for group in grouped(a, b, context):
+        (i1, i2), (j1, j2) = (group[0][1], group[-1][2]), (group[0][3], group[-1][4])
+        body.append(f'@@ -{_range(i1, i2)} +{_range(j1, j2)} @@\n')
+        for tag, x1, x2, y1, y2 in group:
+            rows = [(' ', ln) for ln in a[x1:x2]] if tag == 'equal' else \
+                [('-', ln) for ln in a[x1:x2]] + [('+', ln) for ln in b[y1:y2]]
+            for mark, ln in rows:
+                body.append(mark + ln if ln.endswith('\n') else f'{mark}{ln}\n\\ No newline at end of file\n')
+    if not body and status == 'modified':
+        return ''
+    return head + (f'--- {old_n}\n+++ {new_n}\n' + ''.join(body) if body else '')
+
+
+def session_diff(run, root, chs, context=5):
+    """The diff text for changes() rows, and the files it couldn't read."""
+    parts, problems = [], []
+    for ch in chs:
+        rel, st = ch['rel'], ch['status']
+        binary = rel.lower().endswith(ASSET_EXT) or any(t in ch.get('type', '') for t in BINARY_TYPES)
+        try:
+            old = run(['p4', 'print', '-q', ch['base']], root, binary=True) if st != 'added' and ch.get('base') else None
+            if st == 'deleted':
+                new = None
+            elif ch.get('current'):
+                new = run(['p4', 'print', '-q', ch['current']], root, binary=True)
+            else:
+                with open(ch.get('local') or os.path.join(root, rel), 'rb') as fh:
+                    new = fh.read()
+        except Exception as e:  # noqa: BLE001 - one file's failure is that file's, not the change's
+            problems.append(f'{rel}: {e}')
+            continue
+        if st == 'modified' and old is None:
+            problems.append(f'{rel}: no old revision to compare')
+            continue
+        parts.append(file_diff(rel, st, old, new, context, binary))
+    text = ''.join(parts)
+    return text.encode('utf-8', 'surrogateescape'), problems
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description='Write a Perforce change as a git-style diff for diffview.py.')
+    ap.add_argument('-o', '--out', required=True, help='the diff file to write')
+    ap.add_argument('-c', dest='cl', help='one changelist (a number or default) instead of every opened file')
+    ap.add_argument('--shelved', action='store_true',
+                    help='read the changelist from its shelf (automatic when -c names one with nothing opened)')
+    ap.add_argument('-U', dest='context', type=int, default=5, help='context lines (default 5)')
+    a = ap.parse_args(argv)
+    if a.shelved and not a.cl:
+        ap.error('--shelved needs -c <CL>')
+    root = os.getcwd()
+    try:
+        chs, shelved = changes(bp_prepare.run, root, a.cl, a.shelved)
+        data, problems = session_diff(bp_prepare.run, root, chs, a.context)
+    except RuntimeError as e:
+        sys.exit(str(e))
+    with open(a.out, 'wb') as fh:
+        fh.write(data)
+    count = {s: sum(c['status'] == s for c in chs) for s in ('modified', 'added', 'deleted')}
+    src = f'the shelf of {a.cl}' if shelved else f'changelist {a.cl}' if a.cl else 'every opened file'
+    print(f'{a.out}: {len(chs)} files from {src} ({count["modified"]} edited, '
+          f'{count["added"]} added, {count["deleted"]} deleted)')
+    for p in problems:
+        print(f'  not in the diff: {p}', file=sys.stderr)
+    return 1 if problems else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

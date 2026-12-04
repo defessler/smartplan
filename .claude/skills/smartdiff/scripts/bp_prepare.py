@@ -127,11 +127,13 @@ def p4_rel(root, depot):
 
 
 def p4_opened(root, cl):
-    """[(depotFile, action)] for every opened file, assets or not."""
-    cmd = ['p4', '-ztag', '-F', '%depotFile%\t%action%', 'opened']
-    if cl:
-        cmd += ['-c', cl]
-    return [tuple(line.split('\t')) for line in run(cmd + ['./...'], root).splitlines() if '\t' in line]
+    """[(depotFile, action)] for every file this workspace has opened, in cl
+    when given. `opened -c` lists a changelist's files whichever workspace has
+    them open, so a shelf read from a second workspace would look opened here.
+    Plain `opened` lists this workspace's, and %change% picks the changelist."""
+    cmd = ['p4', '-ztag', '-F', '%depotFile%\t%action%\t%change%', 'opened', './...']
+    rows = [line.rstrip('\r').split('\t') for line in run(cmd, root).splitlines() if '\t' in line]
+    return [(r[0], r[1]) for r in rows if len(r) >= 3 and (not cl or r[2] == cl)]
 
 
 def p4_shelved(root, cl):
@@ -154,7 +156,7 @@ def p4_changes(root, cl, shelved=False):
     if not shelved:
         try:
             opened = p4_opened(root, cl)
-        except RuntimeError as e:  # a changelist owned by another client can refuse `opened -c`
+        except RuntimeError as e:  # with no usable workspace here, a shelf can still be read
             if not cl:
                 raise
             failed = e

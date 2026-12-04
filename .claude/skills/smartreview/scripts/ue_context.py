@@ -21,7 +21,7 @@ editor), <out>/review.html, and <out>/bp-evidence.json, every Blueprint change
 named by graph and node, which is what a finding cites.
 
 Read-only by design. It runs git diff, show and ls-files, and p4 opened,
-describe, where, fstat, diff and print. It never syncs, edits, resolves,
+describe, where, fstat and print. It never syncs, edits, resolves,
 builds, starts the editor or saves an asset. It writes only under --out.
 The allowlist in run() covers this file's own commands. For a Blueprint,
 smartdiff's bp_prepare.py also runs `p4 print -o` into <out>/bp, and
@@ -76,7 +76,7 @@ CALL_RE = re.compile(r'(?P<qual>(?:[A-Za-z_]\w*\s*::\s*)*)(?P<name>~?[A-Za-z_]\w
 # The only verbs run() lets this file run. An allowlist, so a new command has
 # to be added here on purpose. bp_prepare.py's calls (git lfs smudge, p4 print
 # -o into <out>/bp) don't come through it.
-ALLOWED = {'p4': {'opened', 'describe', 'where', 'fstat', 'diff', 'print'},
+ALLOWED = {'p4': {'opened', 'describe', 'where', 'fstat', 'print'},
            'git': {'diff', 'show', 'ls-files'}}
 # Global options that take a value, so the value isn't read as the verb.
 VALUE_OPTS = {'p4': {'-c', '-C', '-d', '-H', '-L', '-p', '-P', '-Q', '-r', '-u', '-x', '-z', '-F', '-v'},
@@ -198,11 +198,20 @@ def p4_status(action):
            'deleted' if 'delete' in action else 'modified'
 
 
+def split_lines(text):
+    """Lines split on LF and CRLF only, like smartdiff's. str.splitlines()
+    also breaks at a form feed, U+2028 or NEL, which would shift every line
+    number after one, and find_functions counts newlines only."""
+    lines = text.split('\n')
+    if lines and lines[-1] == '':
+        lines.pop()
+    return [x[:-1] if x.endswith('\r') else x for x in lines]
+
+
 def p4_ztag(text):
     """Records from `p4 -ztag` output, one dict per blank-line-separated block."""
     recs, cur = [], {}
-    for line in text.splitlines():
-        line = line.rstrip('\r')
+    for line in split_lines(text):
         if not line.strip():
             if cur:
                 recs.append(cur)
@@ -218,7 +227,7 @@ def p4_ztag(text):
 
 def p4_where(root, depot):
     try:
-        lines = run(['p4', '-ztag', '-F', '%path%', 'where', depot], root).strip().splitlines()
+        lines = split_lines(run(['p4', '-ztag', '-F', '%path%', 'where', depot], root).strip())
     except Failed:
         return None
     return lines[-1].strip() if lines else None
@@ -230,16 +239,20 @@ def p4_changes(root, cl, shelved):
     `p4 print` takes. A None current means the workspace file."""
     opened, failed = [], None
     if not shelved:
+        # `opened -c` lists a changelist's files whichever workspace has them
+        # open, so a shelf read from a second workspace would look opened here.
+        # Plain `opened` lists this workspace's, and %change% picks the changelist.
         try:
-            text = run(['p4', '-ztag', '-F', '%depotFile%\t%action%', 'opened', '-c', cl, './...'], root)
-            opened = [tuple(x.split('\t')) for x in text.splitlines() if '\t' in x]
-        except Failed as e:  # another client's changelist refuses `opened -c`
+            text = run(['p4', '-ztag', '-F', '%depotFile%\t%action%\t%change%', 'opened', './...'], root)
+            rows = [x.split('\t') for x in split_lines(text) if '\t' in x]
+            opened = [(r[0], r[1]) for r in rows if len(r) >= 3 and r[2] == cl]
+        except Failed as e:  # with no usable workspace here, a shelf can still be read
             failed = e
     shelf = []
     if not opened:
         fields = {}
-        for line in run(['p4', '-ztag', 'describe', '-S', '-s', cl], root).splitlines():
-            m = re.match(r'^\.\.\. (depotFile|action|rev)(\d+) (.*)$', line.rstrip('\r'))
+        for line in split_lines(run(['p4', '-ztag', 'describe', '-S', '-s', cl], root)):
+            m = re.match(r'^\.\.\. (depotFile|action|rev)(\d+) (.*)$', line)
             if m:
                 fields.setdefault(int(m.group(2)), {})[m.group(1)] = m.group(3)
         shelf = [(f['depotFile'], f.get('action', 'edit'), f.get('rev', ''))
@@ -312,13 +325,13 @@ def side_texts(root, mode, ch):
 
 def added_diff(rel, text):
     """A git-style diff for a file with no old side, which diffview reads."""
-    lines = text.splitlines()
+    lines = split_lines(text)
     body = ''.join(f'+{x}\n' for x in lines)
     return (f'diff --git a/{rel} b/{rel}\nnew file mode 100644\n--- /dev/null\n+++ b/{rel}\n'
             f'@@ -0,0 +1,{len(lines)} @@\n{body}')
 
 
-def session_diff(root, mode, cl, shelved, changes):
+def session_diff(root, mode, cl, shelved, changes, gaps):
     """The unified diff of the text files, in the shape smartdiff renders."""
     if mode == 'git':
         text = run(['git', 'diff', 'HEAD', '-U5', '--no-color', '--no-ext-diff', '--relative',
@@ -330,24 +343,51 @@ def session_diff(root, mode, cl, shelved, changes):
                 if t is not None and '\0' not in t:
                     text += added_diff(ch['rel'], t)
         return text
-    if shelved:
-        return run(['p4', 'describe', '-S', '-du5', cl], root)
-    edits = [c['depot'] for c in changes if c['status'] != 'added' and not c['rel'].lower().endswith(ASSET_EXT)]
-    text = run(['p4', '-x', '-', 'diff', '-du5'], root, stdin='\n'.join(edits) + '\n') if edits else ''
-    for ch in changes:
-        if ch['status'] == 'added' and not ch['rel'].lower().endswith(ASSET_EXT):
-            t = read_local(ch.get('local') or os.path.join(root, ch['rel']))
-            if t is not None and '\0' not in t:
-                text += added_diff(ch['rel'], t)
-    return text
+    # Perforce: smartdiff's p4_diff.py reads both sides of every file, since
+    # `p4 diff -du` leaves out adds and deletes and `p4 describe -S -du` prints
+    # no lines for a shelved add or delete. Its run is this file's, so the
+    # allowlist still holds.
+    if not (SMARTDIFF / 'p4_diff.py').is_file():
+        gaps.append('smartdiff is not installed beside smartreview, so the Perforce text diff '
+                    'wasn\'t read. Find the changed functions by hand.')
+        return ''
+    if str(SMARTDIFF) not in sys.path:
+        sys.path.insert(0, str(SMARTDIFF))
+    import p4_diff  # noqa: E402  (smartdiff, beside smartreview)
+    data, problems = p4_diff.session_diff(run, root, changes)
+    gaps.extend(f'Not in the text diff, so review it by hand: {p}' for p in problems)
+    return data.decode('utf-8', errors='replace')
 
 
 def changed_lines(diff_text, root, changes):
     """{rel: (new-side lines, old-side lines)} the diff touches."""
     by_depot = {c.get('depot'): c['rel'] for c in changes if c.get('depot')}
-    out, cur, o, n = {}, None, 0, 0
-    for raw in diff_text.splitlines():
-        line = raw.rstrip('\r')
+    out, cur, old_name, o, n, orem, nrem = {}, None, None, 0, 0, 0, 0
+
+    def name(raw):
+        p = unquote_path(raw.split('\t')[0])
+        if p == '/dev/null':
+            return None
+        if p[:2] in ('a/', 'b/'):
+            return p[2:]
+        return rel_of(root, p) if os.path.isabs(p) else p
+
+    for line in split_lines(diff_text):
+        # Inside a hunk every line is content, a removed "-- x" included, by
+        # the counts its @@ line gave.
+        if orem > 0 or nrem > 0:
+            tag, rec = line[:1], cur is not None and cur in out
+            if tag == '+':
+                if rec:
+                    out[cur][0].add(n)
+                n, nrem = n + 1, nrem - 1
+            elif tag == '-':
+                if rec:
+                    out[cur][1].add(o)
+                o, orem = o + 1, orem - 1
+            elif tag in (' ', ''):
+                o, n, orem, nrem = o + 1, n + 1, orem - 1, nrem - 1
+            continue
         m = re.match(r'^==== (.+?)#\d+ - (.+?) ====', line) or re.match(r'^==== (.+?)(?:#\d+)? \([\w+]+\) ====', line)
         if m:
             local = m.group(2) if m.lastindex and m.lastindex >= 2 and ' - ' in line else None
@@ -355,29 +395,47 @@ def changed_lines(diff_text, root, changes):
             if cur:
                 out.setdefault(cur, (set(), set()))
             continue
-        m = re.match(r'^\+\+\+ b/(.+)$', line)
+        if line.startswith('diff --git '):
+            cur = old_name = None  # a new file: nothing below belongs to the last one
+            continue
+        if line.startswith('--- '):
+            old_name = name(line[4:])
+            continue
+        if line.startswith('+++ '):
+            cur = name(line[4:]) or old_name  # a deleted file is named on its --- line
+            if cur:
+                out.setdefault(cur, (set(), set()))
+            continue
+        m = re.match(r'^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@', line)
         if m:
-            cur = m.group(1)
-            out.setdefault(cur, (set(), set()))
-            continue
-        if line.startswith(('diff --git ', '--- ', '+++ ')):  # p4 can write its own ---/+++ pair
-            continue
-        m = re.match(r'^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@', line)
-        if m:
-            o, n = int(m.group(1)), int(m.group(2))
-            continue
-        if cur is None or cur not in out:
-            continue
-        if line.startswith('+'):
-            out[cur][0].add(n)
-            n += 1
-        elif line.startswith('-'):
-            out[cur][1].add(o)
-            o += 1
-        elif line.startswith(' ') or line == '':
-            o += 1
-            n += 1
+            o, n = int(m.group(1)), int(m.group(3))
+            orem = int(m.group(2)) if m.group(2) is not None else 1
+            nrem = int(m.group(4)) if m.group(4) is not None else 1
     return out
+
+
+def unquote_path(p):
+    """Undo git's C quoting of a name ("a/\\303\\274.cpp"), then read the bytes
+    as UTF-8. A name without the quotes comes back as it is."""
+    if len(p) < 2 or p[0] != '"' or p[-1] != '"':
+        return p
+    esc = {'\\': '\\', '"': '"', 'a': '\a', 'b': '\b', 'f': '\f', 'n': '\n', 'r': '\r', 't': '\t', 'v': '\v'}
+    body, out, i = p[1:-1], bytearray(), 0
+    while i < len(body):
+        c = body[i]
+        if c == '\\' and i + 1 < len(body):
+            octal = body[i + 1:i + 4]
+            if len(octal) == 3 and all(x in '01234567' for x in octal):
+                out.append(int(octal, 8) & 0xFF)
+                i += 4
+                continue
+            if body[i + 1] in esc:
+                out += esc[body[i + 1]].encode('utf-8')
+                i += 2
+                continue
+        out += c.encode('utf-8')
+        i += 1
+    return out.decode('utf-8', errors='replace')
 
 
 # ------------------------------------------------------------------ functions, by pattern
@@ -623,7 +681,7 @@ def core_redirects(root, descs):
         if text is None:
             continue
         lines, inside = [], False
-        for line in text.splitlines():
+        for line in split_lines(text):
             s = line.strip()
             if s.startswith('['):
                 inside = s.lower() == '[coreredirects]'
@@ -691,7 +749,7 @@ def source_callers(root, names, changed_defs):
             present = [n for n in names if n in text]
             if not present:
                 continue
-            for i, line in enumerate(text.splitlines(), 1):
+            for i, line in enumerate(split_lines(text), 1):
                 if line.lstrip().startswith(('//', '*', '/*')):
                     continue
                 for n in present:
@@ -910,7 +968,7 @@ def build(a):
     diff_text = ''
     if mode != 'files':
         try:
-            diff_text = session_diff(root, mode, a.changelist, shelved, changes)
+            diff_text = session_diff(root, mode, a.changelist, shelved, changes, gaps)
         except Failed as e:
             gaps.append(f'The text diff failed: {e}')
     diff_path = out / 'session.diff'

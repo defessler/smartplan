@@ -28,18 +28,16 @@ network requests.
    - Git, on a copy of the index so yours isn't touched (`<work>` absolute):
      `cp "$(git rev-parse --git-path index)" <work>/idx && GIT_INDEX_FILE=<work>/idx git add -N . && GIT_INDEX_FILE=<work>/idx git diff HEAD -U5 --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ > <work>/session.diff`
      A repo with no commit has no `HEAD`. Commit once first.
-   - Perforce, all opened files: `p4 diff -du5 > <work>/session.diff`
-   - Perforce, one changelist:
-     `p4 -F %depotFile% opened -c <CL> | p4 -x - diff -du5 > <work>/session.diff`
-   - Files opened for add aren't in `p4 diff` output. Append each with
-     `git diff --no-index -U5 /dev/null <localPath> >> <work>/session.diff`
-   - Perforce, a shelved changelist:
-     `p4 describe -S -du5 <CL> > <work>/session.diff`
+   - Perforce, every opened file:
+     `python <this skill dir>/scripts/p4_diff.py -o <work>/session.diff`
+     Add `-c <CL>` for one changelist (its shelf when none of it is
+     opened here) or `--shelved`. It reads both sides of each file, so
+     adds and deletes show, which `p4 diff -du` leaves out.
 
 2. **Read Blueprints** when any `.uasset` changed:
    `python <this skill dir>/scripts/bp_prepare.py --project <Game.uproject> --out <work>/bp`
    Add `--p4` (and `-c <CL>`) for Perforce, and `--shelved` for a
-   shelved CL (automatic when the CL has nothing opened). It lists
+   shelved CL (automatic when none of it is opened here). It lists
    changed assets, pulls each old revision (git `HEAD`, smudging Git LFS
    pointers, p4 `#have`, or the revision a shelf was based on), then
    `scripts/bp_read.py` reads both revisions from their files as T3D

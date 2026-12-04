@@ -522,7 +522,9 @@ class Package:
         if k == 'DoubleProperty':
             return num(r.f64())
         if k == 'NameProperty':
-            return quote(self.fname(r))
+            # The editor's text writes a None name as "" (UE 5.8, checked 2026-12-04).
+            name = self.fname(r)
+            return '""' if name == 'None' else quote(name)
         if k == 'StrProperty':
             return quote(r.fstr())
         if k in ('Utf8StrProperty', 'AnsiStrProperty'):
@@ -599,7 +601,18 @@ class Package:
         if not native:
             return '(' + ','.join(f'{k}={v}' for k, v in self.props_nested(r)) + ')'
         if decode is None:
-            raise ReadError(f'struct {name} has a binary form this reader doesn\'t know')
+            # Some structs carry the binary flag yet hold tagged properties
+            # (InputAlphaBoolBlend in a UE 5.8 Anim Blueprint). Read them as
+            # tags when that reads to the value's exact end.
+            sub = R(self.data, r.p, r.end)
+            try:
+                props = self.props_nested(sub)
+            except BAD_DATA:
+                props = None
+            if props is None or sub.p != r.end:
+                raise ReadError(f'struct {name} has a binary form this reader doesn\'t know')
+            r.p = sub.p
+            return '(' + ','.join(f'{k}={v}' for k, v in props) + ')'
         return decode(self, r)
 
     def props_nested(self, r):
@@ -626,6 +639,9 @@ class Package:
                     raise ReadError('value ended early')
             except BAD_DATA:
                 v = opaque(str(t['type']), self.data[start:end])
+            if v == '()' and t['type'].name == 'ArrayProperty':
+                v = ''  # the editor writes an empty array inside a struct as Name=
+
             out.append((key, v))
             r.p = end
 

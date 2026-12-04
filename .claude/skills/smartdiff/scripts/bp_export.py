@@ -106,8 +106,16 @@ def write_meta(out_dir, flat, meta):
     return meta
 
 
-def dump(asset, out_dir, flat, package):
+def dump(asset, out_dir, flat, package, asked=None):
     os.makedirs(out_dir, exist_ok=True)
+    loaded = asset.get_outermost().get_name()
+    if asked and loaded.lower() != asked.lower():  # package names ignore case
+        # A redirector: loading it hands back its target. Reading the target
+        # would pass its contents off as this path's, so record the redirector,
+        # as bp_read.py does from the file.
+        unreal.log(f'smartdiff: {package} is a redirector to {loaded}')
+        return write_meta(out_dir, flat, {'schema': SCHEMA, 'package': package, 'class': 'ObjectRedirector',
+                                          'reader': None, 'status': 'unsupported', 'target': loaded})
     meta = {'schema': SCHEMA, 'package': package, 'class': asset.get_class().get_name(),
             'reader': None, 'status': 'unsupported'}
     for name, supports, read in READERS:
@@ -155,15 +163,35 @@ def main():
         dst = os.path.join(dst_dir, base + os.path.splitext(src)[1])
         shutil.copyfile(src, dst)
         staged.append(dst)
-        asset = unreal.load_asset(f'/Game/{STAGE}/{slot}/{base}')
-        if not asset:
-            failed(os.path.join(out, side), flat, pkg, f'could not load {side} revision of {pkg}')
-            return
-        dump(asset, os.path.join(out, side), flat, pkg)
-        # Unload so the linker drops its file handle before cleanup.
-        package = asset.get_outermost()
-        asset = None
-        unreal.EditorLoadingAndSavingUtils.unload_packages([package])
+        stage_pkg = f'/Game/{STAGE}/{slot}/{base}'
+        asset = unreal.load_asset(stage_pkg)
+        try:
+            if not asset:
+                failed(os.path.join(out, side), flat, pkg, f'could not load {side} revision of {pkg}')
+            else:
+                dump(asset, os.path.join(out, side), flat, pkg, stage_pkg)
+        finally:
+            outer = asset.get_outermost() if asset else None
+            asset = None  # no Python reference left on the object while it unloads
+            release(stage_pkg, outer)
+
+    def release(stage_pkg, outer):
+        """Unload the staged package so its linker drops the file before cleanup.
+        A redirector loads its target, so the loaded asset's package isn't always
+        the staged one, and a failed load can leave the staged one half loaded."""
+        packages = [outer] if outer else []
+        find = getattr(unreal, 'find_package', None)
+        try:
+            held = find(stage_pkg) if find else None
+        except Exception:  # noqa: BLE001 - not loaded is the usual answer
+            held = None
+        if held and held not in packages:
+            packages.append(held)
+        if packages:
+            try:
+                unreal.EditorLoadingAndSavingUtils.unload_packages(packages)
+            except Exception as e:  # noqa: BLE001 - the cleanup below still tries
+                unreal.log_warning(f'smartdiff: could not unload {stage_pkg}: {e}')
 
     try:
         for i, a in enumerate(man['assets']):
@@ -174,7 +202,7 @@ def main():
             elif a.get('new'):
                 asset = unreal.load_asset(pkg)
                 if asset:
-                    dump(asset, os.path.join(out, 'new'), flat, pkg)
+                    dump(asset, os.path.join(out, 'new'), flat, pkg, pkg)
                 else:
                     failed(os.path.join(out, 'new'), flat, pkg, f'could not load {pkg}')
             if a.get('old_file'):
