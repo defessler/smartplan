@@ -492,6 +492,17 @@ def prop_list(props, limit=8):
 
 def graph_model(objs, gkey):
     nodes = {o['key']: o for o in objs.values() if o['parent'] == gkey}
+    # The editor's export also holds objects the compiler left inside a graph
+    # (split-pin Break and Make nodes), which have no NodeGuid and which the
+    # graph's Nodes list leaves out (UE 5.8, 2026-12-04). A Behavior Tree's
+    # decorators and services aren't in Nodes either, only in their parent's
+    # SubNodes, but they carry a NodeGuid, so only an unlisted child with no
+    # NodeGuid is dropped.
+    listed = {re.split(r"[.:]", m.group(1))[-1]
+              for k, v in (objs.get(gkey) or {}).get('props', {}).items() if k.startswith('Nodes(')
+              for m in [re.search(r"'([^']*)'\"?$", v)] if m}
+    if listed:
+        nodes = {k: o for k, o in nodes.items() if o['name'] in listed or 'NodeGuid' in o['props']}
     by_name = {o['name']: o for o in nodes.values()}
     model, edges, ids, pin_names = {}, set(), {}, {}
     is_out = lambda p: p.get('Direction') in ('"EGPD_Output"', 'EGPD_Output')
@@ -504,9 +515,10 @@ def graph_model(objs, gkey):
         # The output gets " (out)", so neither hides the other's default or wires.
         names, seen = {}, {}
         for p in o['pins']:
-            seen.setdefault(unq(p.get('PinName', '?')), set()).add(is_out(p))
+            # The editor leaves out a pin name that is None, as an exec input can be.
+            seen.setdefault(unq(p.get('PinName', 'None')), set()).add(is_out(p))
         for i, p in enumerate(o['pins']):
-            pn = unq(p.get('PinName', '?'))
+            pn = unq(p.get('PinName', 'None'))
             names[i] = f'{pn} (out)' if is_out(p) and len(seen[pn]) > 1 else pn
         pin_names[o['name']] = names
         pins = {}

@@ -28,7 +28,7 @@ status is ok, load_failed (the editor couldn't load that revision),
 unsupported (no reader supports the asset) or export_failed, so diffview.py
 can tell a failed read from an asset that didn't change.
 """
-import json, os, shutil, sys
+import json, os, shutil, sys, urllib.parse
 import unreal
 
 STAGE = '__SmartDiffOld'
@@ -135,8 +135,11 @@ def main():
     if len(sys.argv) < 2:
         unreal.log_error('smartdiff: usage bp_export.py <manifest.json>')
         return
-    # One path, however the editor split or quoted it on the way in.
-    manifest = ' '.join(sys.argv[1:]).strip().strip('"')
+    # bp_prepare percent-encodes the path, so a space, a tab or a non-ASCII
+    # name survives the editor's argument split. The pieces are joined, then
+    # decoded, so a plain path typed by hand works unless it holds a % and
+    # two hex digits (50%AB), which decode too.
+    manifest = urllib.parse.unquote(' '.join(sys.argv[1:]).strip().strip('"'))
     with open(manifest, encoding='utf-8') as fh:
         man = json.load(fh)
     out = man['out']

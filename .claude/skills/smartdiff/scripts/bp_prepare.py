@@ -18,7 +18,7 @@ the revision each file was shelved against, and the shelved file itself
 without being asked.
 Levels (.umap) are listed but not exported. Their Level Blueprint isn't covered yet.
 """
-import argparse, json, os, re, subprocess, sys
+import argparse, json, os, re, subprocess, sys, urllib.parse
 
 # git, p4 and the editor are console programs. Started from a process with no
 # console of its own, each would open a window, so none gets one.
@@ -212,12 +212,16 @@ def export_command(editor, uproject, manifest):
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bp_export.py')
     # UE reads -script="<file> <args>" from the raw command line, so build the
     # string by hand. A list would quote the whole switch and lose the argument.
-    # The plugin takes the file up to ".py" and splits the rest into arguments
-    # with FParse::Token, which honors quotes. So the manifest goes in \"...\",
-    # or a path with a space (Documents/Unreal Projects) becomes two arguments.
+    # No quotes inside it: the launcher turns \" into ", then quotes the whole
+    # value again, so an inner quote ends the value and the manifest is lost
+    # (seen in a UE 5.8 run, 2026-12-04). The manifest path is percent-encoded
+    # instead, so a space, a tab or a non-ASCII name can't be split or
+    # squeezed, and bp_export.py decodes it. Forward slashes, because UE
+    # unescapes \t and the like inside the value.
     fwd = lambda p: p.replace('\\', '/')
+    man = urllib.parse.quote(fwd(manifest), safe='/:')
     return (f'"{editor or "UnrealEditor-Cmd.exe"}" "{uproject}" -run=pythonscript '
-            f'-script="{fwd(script)} \\"{fwd(manifest)}\\"" -EnablePlugins=PythonScriptPlugin '
+            f'-script="{fwd(script)} {man}" -EnablePlugins=PythonScriptPlugin '
             '-unattended -nop4 -nosplash -NullRHI -stdout')
 
 
