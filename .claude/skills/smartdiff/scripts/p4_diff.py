@@ -15,7 +15,7 @@ reads its shelf, as bp_prepare.py does. Paths are relative to the workspace
 root, or the depot path when the client view doesn't map a file.
 Read-only: it runs p4 opened, describe, where and print.
 """
-import argparse, difflib, os, re, sys
+import argparse, array, collections, difflib, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bp_prepare  # noqa: E402  (run, the PATH-only p4 lookup)
@@ -138,22 +138,33 @@ def _range(start, stop):
 
 
 EXACT_LINES = 2000  # a changed middle up to this many lines gets the exact matcher
-FEW_EDITS = 1000  # past EXACT_LINES, Myers' search gives up after this many line edits
+FEW_EDITS = 5000  # past EXACT_LINES, Myers' search gives up after this many line edits
+TRACE_INTS = 8_000_000  # and once its walk-back record holds this many (about 2,800 edits)
 
 
-def myers(a, b, limit):
+def myers(a, b, limit, work=None):
     """Opcodes for a shortest edit from a to b by Myers' O(ND) search, or None
-    past limit edits. Its cost grows with the edits, not the lines, so a small
-    change in a big file of repeated lines stays small and fast."""
+    past limit edits or once its steps pass work (by default 50 per line).
+    Its cost grows with the edits, not the lines, so a small change in a big
+    file of repeated lines stays small and fast. The work cap bounds the
+    time spent before giving up."""
     n, m, off = len(a), len(b), limit + 1
-    v, trace = [0] * (2 * limit + 3), []
+    budget = 50 * (n + m) + 10000 if work is None else work
+    v, trace, spent, kept = [0] * (2 * limit + 3), [], 0, 0
     for d in range(limit + 1):
-        trace.append(v[:])
+        # Only diagonals -d-1..d+1 are read when walking back, so that slice
+        # is all a step keeps, as 4-byte ints (TRACE_INTS of them is 32 MB).
+        trace.append((off - d - 1, array.array('i', v[off - d - 1:off + d + 2])))
+        kept += 2 * d + 3
+        if spent > budget or kept > TRACE_INTS:
+            return None
         for k in range(-d, d + 1, 2):
             x = v[off + k + 1] if k == -d or (k != d and v[off + k - 1] < v[off + k + 1]) else v[off + k - 1] + 1
             y = x - k
+            start = x
             while x < n and y < m and a[x] == b[y]:
                 x, y = x + 1, y + 1
+            spent += 1 + x - start
             v[off + k] = x
             if x >= n and y >= m:
                 return _ops_from_trace(trace, n, m, off)
@@ -163,9 +174,10 @@ def myers(a, b, limit):
 def _ops_from_trace(trace, n, m, off):
     steps, x, y = [], n, m  # backwards: ('=', 1, 1), ('-', 1, 0), ('+', 0, 1)
     for d in range(len(trace) - 1, -1, -1):
-        v, k = trace[d], x - y
-        pk = k + 1 if k == -d or (k != d and v[off + k - 1] < v[off + k + 1]) else k - 1
-        px = v[off + pk]
+        (base, s), k = trace[d], x - y
+        at = lambda kk: s[off + kk - base]
+        pk = k + 1 if k == -d or (k != d and at(k - 1) < at(k + 1)) else k - 1
+        px = at(pk)
         py = px - pk
         while x > px and y > py:
             steps.append('=')
@@ -204,7 +216,17 @@ def grouped(a, b, context):
     ma, mb = a[lo:len(a) - hi], b[lo:len(b) - hi]
     big = max(len(ma), len(mb)) > EXACT_LINES
     sm = difflib.SequenceMatcher(None, ma, mb, autojunk=big)
-    mid = (myers(ma, mb, FEW_EDITS) if big else None) or sm.get_opcodes()
+    mid = None
+    if big:
+        # autojunk skips lines that make up over 1% of the new side. When those
+        # are most of it, its matches have nothing to anchor on and a small
+        # edit can widen to the whole middle, so Myers' search goes first.
+        # Otherwise autojunk reads the file well and there's no search to pay for.
+        cut = len(mb) // 100 + 1
+        junk = sum(c for c in collections.Counter(mb).values() if c > cut)
+        if junk * 2 > len(mb):
+            mid = myers(ma, mb, FEW_EDITS)
+    mid = mid or sm.get_opcodes()
     ops = [('equal', 0, lo, 0, lo)] if lo else []
     ops += [(t, i1 + lo, i2 + lo, j1 + lo, j2 + lo) for t, i1, i2, j1, j2 in mid]
     if hi:

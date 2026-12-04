@@ -833,6 +833,18 @@ def call_main(fn, argv, log):
     return err
 
 
+def asset_gap(x):
+    """The gap line for one asset of smartdiff's evidence, or None when it was
+    compared. A move or rename leaves a redirector at the old path, so that
+    line says where it points and the review follows the asset."""
+    if x.get('redirects_to'):
+        return (f"{x['file']} is a redirector, not a graph to review. {x.get('detail', '')} "
+                "Review the asset at its new path if this change holds it, and say so under Ambiguous.")
+    if x.get('result') != 'compared':
+        return f"{x['file']} wasn't compared ({x.get('result')}). List it under Ambiguous as not reviewed."
+    return None
+
+
 def blueprints(root, uproject, out, mode, cl, shelved, diff_path, title, gaps):
     """Run smartdiff's prepare and render steps. Returns the evidence, or None.
     They run in this process, so they read the same p4 and git this does."""
@@ -1006,8 +1018,9 @@ def build(a):
     bp_gone, pkg_of = {}, {}
     for x in (evidence or {}).get('assets', []):
         bp_gone[x['file']] = sorted(gone_names(x))
-        if x.get('result') != 'compared':
-            gaps.append(f"{x['file']} wasn't compared ({x.get('result')}). List it under Ambiguous as not reviewed.")
+        gap = asset_gap(x)
+        if gap:
+            gaps.append(gap)
     for c in assets:
         pkg = package_name(c['rel'])
         if pkg:
