@@ -15,7 +15,7 @@ reads its shelf, as bp_prepare.py does. Paths are relative to the workspace
 root, or the depot path when the client view doesn't map a file.
 Read-only: it runs p4 opened, describe, where and print.
 """
-import argparse, array, collections, difflib, os, re, sys
+import argparse, array, bisect, collections, difflib, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bp_prepare  # noqa: E402  (run, the PATH-only p4 lookup)
@@ -150,7 +150,9 @@ def myers(a, b, limit, work=None):
     Its cost grows with the edits, not the lines, so a small change in a big
     file of repeated lines stays small and fast. The work cap bounds the
     time spent before giving up."""
-    n, m, off = len(a), len(b), limit + 1
+    n, m = len(a), len(b)
+    limit = min(limit, n + m)  # no shortest edit is longer, and v stays small
+    off = limit + 1
     budget = 50 * (n + m) + 10000 if work is None else work
     v, trace, spent, kept = [0] * (2 * limit + 3), [], 0, 0
     for d in range(limit + 1):
@@ -202,24 +204,93 @@ def _ops_from_trace(trace, n, m, off):
     return [(name(o),) + o[1:] for o in ops]
 
 
+def anchors(a, b):
+    """Patience diff's anchors: lines found once in a and once in b, the
+    longest run of them in the same order on both sides, as (i, j) pairs."""
+    ca, cb = collections.Counter(a), collections.Counter(b)
+    at_b = {x: j for j, x in enumerate(b) if cb[x] == 1 and ca[x] == 1}
+    pairs = [(i, at_b[x]) for i, x in enumerate(a) if x in at_b]
+    tails, ends, prev = [], [], [-1] * len(pairs)  # longest increasing run of j
+    for p, (_, j) in enumerate(pairs):
+        k = bisect.bisect_left(tails, j)
+        prev[p] = ends[k - 1] if k else -1
+        if k == len(tails):
+            tails.append(j)
+            ends.append(p)
+        else:
+            tails[k], ends[k] = j, p
+    out, p = [], ends[-1] if ends else -1
+    while p >= 0:
+        out.append(pairs[p])
+        p = prev[p]
+    return out[::-1]
+
+
 def grouped(a, b, context):
     """difflib's hunk groups for a against b. The common head and tail match
     first, so only the changed middle reaches SequenceMatcher, which slows
     quadratically on repetitive text (minutes for a large generated file).
-    A middle past EXACT_LINES of repeated lines goes to Myers' search, which
-    is exact and fast while the edit is small. Past that, or for unique
-    lines, difflib runs with its most common lines skipped (autojunk), and
-    more of them when its cost would run long: still correct, not always
-    the shortest."""
+    A middle past EXACT_LINES splits at patience anchors, so each stretch
+    between two unique lines is diffed alone, and see middle() for those."""
     n, lo, hi = min(len(a), len(b)), 0, 0
     while lo < n and a[lo] == b[lo]:
         lo += 1
     while hi < n - lo and a[-1 - hi] == b[-1 - hi]:
         hi += 1
     ma, mb = a[lo:len(a) - hi], b[lo:len(b) - hi]
+    if max(len(ma), len(mb)) > EXACT_LINES:
+        # One stretch at a time keeps every SequenceMatcher small. Run whole,
+        # difflib rescans most of the middle for each match it finds, which a
+        # file of short runs between unique lines makes quadratic.
+        mid, pi, pj = [], 0, 0
+        for i, j in anchors(ma, mb) + [(len(ma), len(mb))]:
+            mid += [(t, i1 + pi, i2 + pi, j1 + pj, j2 + pj) for t, i1, i2, j1, j2 in middle(ma[pi:i], mb[pj:j])]
+            mid.append(('equal', i, i + 1, j, j + 1))
+            pi, pj = i + 1, j + 1
+        mid.pop()  # the end marker isn't a line
+    else:
+        mid = middle(ma, mb)
+    ops = [('equal', 0, lo, 0, lo)] if lo else []
+    ops += [(t, i1 + lo, i2 + lo, j1 + lo, j2 + lo) for t, i1, i2, j1, j2 in mid]
+    if hi:
+        ops.append(('equal', len(a) - hi, len(a), len(b) - hi, len(b)))
+    merged = []
+    for op in ops:
+        if op[1] == op[2] and op[3] == op[4]:
+            continue
+        if merged and op[0] == 'equal' == merged[-1][0]:
+            merged[-1] = ('equal', merged[-1][1], op[2], merged[-1][3], op[4])
+        else:
+            merged.append(op)
+    sm = difflib.SequenceMatcher(None, (), ())
+    sm.get_opcodes = lambda: merged  # get_grouped_opcodes reads the opcodes from here
+    return sm.get_grouped_opcodes(context)
+
+
+def middle(ma, mb):
+    """Opcodes for one changed stretch, its common head and tail matched
+    first. Up to EXACT_LINES, Myers' search, or difflib's exact matcher if
+    that gives up. Past that, a stretch of repeated lines goes to Myers,
+    which is exact and fast while the edit is small. Past that, or for unique
+    lines, difflib runs with its most common lines skipped (autojunk), and
+    more of them when its cost would run long: still correct, not always
+    the shortest."""
+    n, lo, hi = min(len(ma), len(mb)), 0, 0
+    while lo < n and ma[lo] == mb[lo]:
+        lo += 1
+    while hi < n - lo and ma[-1 - hi] == mb[-1 - hi]:
+        hi += 1
+    if lo or hi:  # an unchanged stretch costs nothing, a changed one shrinks to its edits
+        core = [(t, i1 + lo, i2 + lo, j1 + lo, j2 + lo)
+                for t, i1, i2, j1, j2 in middle(ma[lo:len(ma) - hi], mb[lo:len(mb) - hi])]
+        return [('equal', 0, lo, 0, lo)] + core + [('equal', len(ma) - hi, len(ma), len(mb) - hi, len(mb))]
+    if not ma or not mb:
+        return [('insert' if mb else 'delete', 0, len(ma), 0, len(mb))] if ma or mb else []
     big = max(len(ma), len(mb)) > EXACT_LINES
     drop = None
-    mid = None
+    # Up to EXACT_LINES, Myers' shortest edit goes first, as in git. difflib's
+    # longest match can slip a period on repeated lines and widen the edit.
+    mid = None if big else myers(ma, mb, FEW_EDITS)
     if big:
         # autojunk skips lines that make up over 1% of the new side. When those
         # are most of it, its matches have nothing to anchor on and a small
@@ -246,21 +317,7 @@ def grouped(a, b, context):
                 drop.add(x)
     if mid is None:
         mid = difflib.SequenceMatcher(drop.__contains__ if drop else None, ma, mb, autojunk=big).get_opcodes()
-    ops = [('equal', 0, lo, 0, lo)] if lo else []
-    ops += [(t, i1 + lo, i2 + lo, j1 + lo, j2 + lo) for t, i1, i2, j1, j2 in mid]
-    if hi:
-        ops.append(('equal', len(a) - hi, len(a), len(b) - hi, len(b)))
-    merged = []
-    for op in ops:
-        if op[1] == op[2] and op[3] == op[4]:
-            continue
-        if merged and op[0] == 'equal' == merged[-1][0]:
-            merged[-1] = ('equal', merged[-1][1], op[2], merged[-1][3], op[4])
-        else:
-            merged.append(op)
-    sm = difflib.SequenceMatcher(None, (), ())
-    sm.get_opcodes = lambda: merged  # get_grouped_opcodes reads the opcodes from here
-    return sm.get_grouped_opcodes(context)
+    return mid
 
 
 def file_diff(rel, status, old, new, context=5, binary=False):
