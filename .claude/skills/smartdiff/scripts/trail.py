@@ -227,7 +227,8 @@ class CopilotSession:
 
     def __init__(self, folder):
         self.folder = folder
-        raw = [json.loads(line) for line in (folder / "events.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+        raw = [json.loads(line) for line in diffview.split_lines((folder / "events.jsonl").read_text(encoding="utf-8"))
+               if line.strip()]
         self.events = copilot_events(raw)
         self.cwd = next((e.get("data", {}).get("context", {}).get("cwd") for e in raw if e.get("type") == "session.start"), None)
         if not self.cwd:
@@ -345,7 +346,7 @@ def claude_human(e):
 
 def load_jsonl(path):
     out = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in diffview.split_lines(path.read_text(encoding="utf-8")):
         if line.strip():
             try:
                 out.append(json.loads(line))
@@ -579,6 +580,9 @@ class AssetChanges:
 
     def add(self, entry, message):
         side = {k: entry.get(k) for k in ("file", "before", "after", "before_blob", "after_blob")}
+        for k in ("before", "after"):  # a tool may write its hex in capitals
+            if isinstance(side[k], str):
+                side[k] = side[k].lower()
         side["deleted"] = bool(entry.get("deleted"))  # a removed package has null after and after_blob
         prior = next((a for a in self.list if a["package"] == entry["package"]), None)
         if prior is None:
@@ -613,17 +617,23 @@ def find_uproject(*starts):
 
 def stage_assets(assets, folder, uproject):
     """Write bp_export.py's manifest for the assets, both sides copied from the
-    MCP server's blobs after a hash check. Levels are listed but not exported,
-    the same as bp_prepare.py. Returns the manifest's entries and the warnings."""
+    MCP server's blobs after a hash check. Only Aethyr's blob store is read.
+    Levels are listed but not exported, the same as bp_prepare.py. Returns the
+    manifest's entries and the warnings."""
     src = folder / "src"
     (src / "new").mkdir(parents=True, exist_ok=True)
     root = Path(uproject).parent
+    store = (root / "Saved" / "Aethyr" / "Changes" / "blobs").resolve()
     entries, skipped, warnings = [], [], []
     for a in assets:
-        file = a.get("file") or a.get("after_blob") or a.get("before_blob") or ""
-        ext = os.path.splitext(file)[1] or ".uasset"
+        file = a.get("file")
+        if not isinstance(file, str) or not file:
+            # The file is what says whether it's a level or an asset, and where it sits.
+            warnings.append(f"{a['package']!r}: the tool result names no file for it, so it wasn't staged.")
+            continue
+        ext = os.path.splitext(file)[1]
         try:
-            rel = os.path.relpath(file, root).replace("\\", "/") if file else a["package"]
+            rel = os.path.relpath(file, root).replace("\\", "/")
         except ValueError:  # another drive on Windows
             rel = a["package"]
         if ext.lower() == ".umap":
@@ -650,8 +660,13 @@ def stage_assets(assets, folder, uproject):
                 blob = a.get(side + "_blob")
                 if not blob:
                     raise EvidenceError(f"The {side} image has no blob.")
-                data = Path(blob).read_bytes()
-                if hashlib.sha1(data).hexdigest() != a[side]:
+                # The path comes from a tool's result, so only the blob store is read.
+                path = (root / blob).resolve()
+                if not path.is_relative_to(store):
+                    raise EvidenceError(f"The {side} blob isn't in Aethyr's blob store "
+                                        "(Saved/Aethyr/Changes/blobs), so it wasn't read.")
+                data = path.read_bytes()
+                if hashlib.sha1(data).hexdigest() != str(a[side]).lower():
                     raise EvidenceError(f"The {side} blob doesn't match its recorded hash.")
                 dst.write_bytes(data)
                 entry["old_file" if side == "before" else "new_file"] = str(dst)
@@ -682,17 +697,28 @@ def read_assets(folder):
     return read, warnings
 
 
-def export_assets(folder, uproject, editor=None):
-    """Run bp_export.py in a headless editor over the staged manifest. True when
-    the editor ran, whatever it managed to export (export.log has the detail)."""
+EDITOR_TIMEOUT = 20 * 60  # seconds. An export takes 30 to 90, a cold project load a few minutes.
+
+
+def export_assets(folder, uproject, editor=None, timeout=None):
+    """Run bp_export.py in a headless editor over the staged manifest. None when
+    the editor ran, whatever it managed to export (export.log has the detail),
+    else a warning saying why it didn't."""
     import bp_prepare  # noqa: E402, the same folder
     editor = editor or bp_prepare.find_editor(str(uproject))
     if not editor:
-        return False
+        return "UnrealEditor-Cmd.exe wasn't found, so the assets weren't exported. Pass --editor."
     cmd = bp_prepare.export_command(editor, str(uproject), str(folder / "manifest.json"))
-    with open(folder / "export.log", "wb") as log:
-        subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT)
-    return True
+    timeout = timeout or EDITOR_TIMEOUT
+    try:
+        with open(folder / "export.log", "wb") as log:
+            subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return (f"The headless editor was still running after {timeout} seconds, so it was stopped and the "
+                "assets weren't exported. export.log has what it wrote.")
+    except OSError as error:  # a missing --editor, or any run off Windows
+        return f"The headless editor didn't start ({error}), so the assets weren't exported. Pass --editor."
+    return None
 
 
 def select_messages(events, request_id=None, count=1, whole=False):
@@ -899,7 +925,8 @@ def export(comparisons, output, boundary, warnings, selected=(), html_page=False
     output.mkdir(parents=True, exist_ok=False)
     staged = None
     if assets:
-        uproject = uproject or find_uproject(cwd, *(os.path.dirname(a.get("file") or "") for a in assets))
+        named = uproject or find_uproject(cwd)
+        uproject = named or find_uproject(*(os.path.dirname(a.get("file") or "") for a in assets))
         if uproject is None:
             warnings.append("Unreal assets were saved, but no .uproject was found for them. Pass --project.")
         else:
@@ -915,10 +942,14 @@ def export(comparisons, output, boundary, warnings, selected=(), html_page=False
                 warnings.extend(read_warnings)
                 exported = True  # the page shows each asset's diff, or why it isn't compared
             elif run_assets and entries:
-                exported = export_assets(folder, uproject, editor)
-                if not exported:
-                    warnings.append("UnrealEditor-Cmd.exe wasn't found, so the assets weren't exported. Pass --editor.")
-                any_read = exported
+                if not named:
+                    print(f"trail: {uproject} was found from a file a tool result named, not from the working "
+                          "folder or --project. The export writes into and clears its Content/__SmartDiffOld. "
+                          "Pass --project to name the project yourself.", file=sys.stderr)
+                failed = export_assets(folder, uproject, editor)
+                if failed:
+                    warnings.append(failed)
+                exported = any_read = not failed
             staged = {"folder": folder, "entries": entries, "exported": exported, "read": any_read}
     manifest = {"boundary": boundary["id"], "partial": bool(warnings), "warnings": warnings, "comparisons": [],
                 "assets": [{"package": a["package"], "file": a.get("file"), "before": a["before"], "after": a["after"],
@@ -937,12 +968,14 @@ def export(comparisons, output, boundary, warnings, selected=(), html_page=False
             target = output / f"{name}-{side}{ext}"
             target.write_bytes((item[side] or "").encode("utf-8"))
             pair[side] = str(target)
-        a = (item["before"] or "").splitlines(keepends=True)
-        b = (item["after"] or "").splitlines(keepends=True)
+        a = diffview.split_lines(item["before"] or "", keepends=True)
+        b = diffview.split_lines(item["after"] or "", keepends=True)
         for line in difflib.unified_diff(a, b, fromfile=item["path"] + " (before)", tofile=item["path"] + " (after)"):
             patch.append(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n")
         manifest["comparisons"].append(pair)
-    (output / "agent-only.diff").write_text("".join(patch), encoding="utf-8")
+    # Bytes, not text mode, which on Windows would turn every LF into CRLF
+    # and stop the patch applying to the files it came from.
+    (output / "agent-only.diff").write_bytes("".join(patch).encode("utf-8"))
     (output / "comparisons.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     export_history(selected, output, boundary)
     if html_page:

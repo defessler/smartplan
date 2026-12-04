@@ -182,8 +182,16 @@ def p4_changes(root, cl, shelved=False):
 
 
 def find_editor(uproject):
-    with open(uproject, encoding='utf-8') as fh:
-        ver = json.load(fh).get('EngineAssociation', '')
+    """The launcher install's UnrealEditor-Cmd.exe for the project's engine, or
+    None, including when the .uproject can't be read."""
+    try:
+        with open(uproject, encoding='utf-8-sig') as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    ver = data.get('EngineAssociation') if isinstance(data, dict) else None
+    if not isinstance(ver, str) or not re.fullmatch(r'[0-9][0-9.]*', ver):
+        return None  # a source build's GUID, or not a version a folder name can hold
     for base in (os.environ.get('ProgramFiles', r'C:\Program Files'),):
         exe = os.path.join(base, 'Epic Games', f'UE_{ver}', 'Engine', 'Binaries', 'Win64', 'UnrealEditor-Cmd.exe')
         if os.path.exists(exe):

@@ -92,10 +92,13 @@ QUOTED_NAME = r'"(?:[^"\\]|\\.)*"'
 C_ESCAPES = {'\\': '\\', '"': '"', 'a': '\a', 'b': '\b', 'f': '\f', 'n': '\n', 'r': '\r', 't': '\t', 'v': '\v'}
 
 
-def split_lines(text):
+def split_lines(text, keepends=False):
     """Lines of text, split on LF and CRLF only. str.splitlines() also breaks on
     form feeds, vertical tabs, U+2028 and other separators that a content line
-    can hold, and every line after one would then be numbered wrong."""
+    can hold, and every line after one would then be numbered wrong. keepends
+    keeps each line's own LF or CRLF, as splitlines(keepends=True) would."""
+    if keepends:
+        return re.findall(r'[^\n]*\n|[^\n]+\Z', text)
     parts = text.replace('\r\n', '\n').split('\n')
     if parts[-1] == '':
         parts.pop()
@@ -278,7 +281,7 @@ def parse_t3d(text):
     """Return {relpath: obj}. relpath drops the package so revisions line up:
     '' is the root object, 'EventGraph.K2Node_CallFunction_0' a node."""
     objs, stack = {}, []
-    for line in text.splitlines():
+    for line in split_lines(text):
         s = line.strip()
         if s.startswith('Begin Object'):
             name = re.search(r'\bName="([^"]*)"', s)
@@ -747,17 +750,23 @@ def diff_models(old, new, ev=None):
         vals = [f'<code>{E(pn)}</code> = {E(short_val(pin_default(p)))}'
                 for pn, p in sorted(n['pins'].items()) if pin_default(p)]
         return ': ' + '; '.join(vals) if vals else ''
-    for nid in mb.keys() - ma.keys():
+    # Rows follow the drawing: top to bottom, then left to right. Set order
+    # would follow Python's hash seed, so two renders of one change would differ.
+    def at(model, nid):
+        n = model.get(nid) or {'pos': (None, None), 'title': ''}
+        return num(n['pos'][1]), num(n['pos'][0]), n['title'], nid
+    by_pos = lambda ids, model: sorted(ids, key=lambda nid: at(model, nid))
+    for nid in by_pos(mb.keys() - ma.keys(), mb):
         if not is_knot(mb[nid]):  # a reroute carries no meaning of its own, its wires say it
             rows.append(('add', f'Node <b>{E(mb[nid]["title"])}</b>{values(mb[nid])}'))
             ev.append(dict(node_ref(mb[nid], nid), kind='add', what='node',
                            detail=plain(values(mb[nid])).lstrip(': ')))
-    for nid in ma.keys() - mb.keys():
+    for nid in by_pos(ma.keys() - mb.keys(), ma):
         if not is_knot(ma[nid]):
             rows.append(('del', f'Node <b>{E(ma[nid]["title"])}</b>{values(ma[nid])}'))
             ev.append(dict(node_ref(ma[nid], nid), kind='del', what='node',
                            detail=plain(values(ma[nid])).lstrip(': ')))
-    for nid in ma.keys() & mb.keys():
+    for nid in by_pos(ma.keys() & mb.keys(), mb):
         a, b = ma[nid], mb[nid]
         changes, pins_changed = [], set()
         for k in sorted((a['props'].keys() | b['props'].keys()) - NODE_NOISE):
@@ -785,11 +794,13 @@ def diff_models(old, new, ev=None):
             moved += 1
     fmt = lambda e, ma_, mb_: (f'<b>{E(label(ma_, mb_, e[0]))}</b>.<code>{E(e[1])}</code> → '
                                f'<b>{E(label(ma_, mb_, e[2]))}</b>.<code>{E(e[3])}</code>')
-    for e in sorted(kc['added']):
+    wire_pos = lambda first, then: lambda e: (at(first if e[0] in first else then, e[0]), e[1],
+                                              at(first if e[2] in first else then, e[2]), e[3])
+    for e in sorted(kc['added'], key=wire_pos(mb, ma)):
         rows.append(('add', 'Wire ' + fmt(e, ma, mb)))
         ev.append({'kind': 'add', 'what': 'wire', 'from': node_ref(mb.get(e[0]) or ma.get(e[0]), e[0], e[1]),
                    'to': node_ref(mb.get(e[2]) or ma.get(e[2]), e[2], e[3])})
-    for e in sorted(kc['removed']):  # a removed wire names its nodes as they were, a renamed event included
+    for e in sorted(kc['removed'], key=wire_pos(ma, mb)):  # a removed wire names its nodes as they were, a renamed event included
         rows.append(('del', 'Wire ' + fmt(e, mb, ma)))
         ev.append({'kind': 'del', 'what': 'wire', 'from': node_ref(ma.get(e[0]) or mb.get(e[0]), e[0], e[1]),
                    'to': node_ref(ma.get(e[2]) or mb.get(e[2]), e[2], e[3])})
@@ -1277,13 +1288,14 @@ def bp_diff(old, new, reader='blueprint', ev=None):
 
     va, vb = variables(oa), variables(ob)
     rows = []
-    for g in vb.keys() - va.keys():
+    # In declared order, as the editor lists them, so two renders agree.
+    for g in [g for g in vb if g not in va]:
         rows.append(('add', f'<b>{E(vb[g].get("VarName", "?"))}</b> : {E(var_type(vb[g]))}'
                             + set_to(vb[g].get('DefaultValue'))))
-    for g in va.keys() - vb.keys():
+    for g in [g for g in va if g not in vb]:
         rows.append(('del', f'<b>{E(va[g].get("VarName", "?"))}</b> : {E(var_type(va[g]))}'
                             + set_to(va[g].get('DefaultValue'))))
-    for g in va.keys() & vb.keys():
+    for g in [g for g in vb if g in va]:
         a, b, ch = va[g], vb[g], []
         if a.get('VarName') != b.get('VarName'):
             ch.append(f'renamed from {E(a.get("VarName", "?"))}')

@@ -50,8 +50,10 @@ A mismatch is refused, never guessed at.
   package a call saved as `saved_packages` in the tool's result, with the
   SHA-1 and blob path of the file before and after. Both sides are copied
   from those blobs into `<output>/bp`, and each one is checked against its
-  hash first. A blob that's missing (pruned after 7 days) or doesn't match
-  is refused. The range rule is the same as for files, the first save's
+  hash first. Only blobs in the project's `Saved/Aethyr/Changes/blobs` are
+  read. A blob that's missing (pruned after 7 days), sits anywhere else or
+  doesn't match is refused, and so is a package whose entry names no file.
+  The range rule is the same as for files, the first save's
   before-image against the last save's after-image.
 
 Each file is one comparison for the whole range: the file before the
@@ -70,8 +72,11 @@ a change:
 - the person changed the agent's proposed edit before accepting it
 - the file changed between two agent edits (a hand edit, a formatter).
   That change is inside the file's comparison, so check it by hand
-- an asset's blob is missing or fails its hash check, or an asset was
-  saved between two agent saves
+- an asset's blob is missing, sits outside the blob store or fails its
+  hash check, its entry names no file, or it was saved between two agent
+  saves
+- the headless editor didn't start, or was still running after 20
+  minutes and was stopped
 
 The page shows what was proved, and it marks each file that changed
 between two agent edits with a banner. Treat the rest as unreviewed.
@@ -95,8 +100,11 @@ Unreal project and the system temp folder elsewhere:
   in a headless editor (Windows, 30 to 90 seconds, as in step 2 of the
   main procedure). Without `--export-assets` the page lists them as
   binary files. `--project` names the `.uproject` when it can't be found
-  from the files, and `--editor` names `UnrealEditor-Cmd.exe`. Levels
-  are listed but not read
+  from the working folder or the files, and `--editor` names
+  `UnrealEditor-Cmd.exe`. When the project was found only from a file a
+  tool named, `--export-assets` warns before it starts the editor, since
+  the export writes into and clears that project's `Content/__SmartDiffOld`.
+  Levels are listed but not read
 
 The page lists source files only. `--all-files` adds docs and data.
 `--notes` takes the same JSON as the main procedure, and `--review`
